@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Row } from '@libsql/client';
 import { db } from './db.js';
-import type { Recurrence } from './recurrence.js';
+import type { Recurrence } from '../shared/recurrence.js';
 
 export interface Activity extends Recurrence {
   id: number;

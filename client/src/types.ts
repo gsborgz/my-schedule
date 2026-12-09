@@ -1,4 +1,6 @@
-export type RepeatType = 'weekly' | 'interval';
+import type { RepeatType } from '../../shared/recurrence';
+
+export type { RepeatType };
 
 export interface Activity {
   id: number;

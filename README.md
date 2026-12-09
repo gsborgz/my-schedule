@@ -2,6 +2,8 @@
 
 App pessoal de rotina. Funciona no navegador e no celular (como PWA), protegido por uma senha única, sem cadastro de contas.
 
+📖 Documentação completa (regras, decisões e histórico): [docs/DOCUMENTACAO.md](docs/DOCUMENTACAO.md)
+
 ## Módulos
 
 | Módulo    | Status          | Descrição                                                        |
@@ -81,6 +83,8 @@ server/
   push.ts         inscrições e envio de push
   scheduler.ts    calcula e envia os lembretes devidos
   db.ts           cliente libSQL + schema
+shared/
+  recurrence.ts   regras de repetição (usadas pelo servidor e pelo frontend)
 client/
   public/sw.js    service worker (recebe push e mostra a notificação)
   src/modules.tsx registro dos módulos (adicione novos aqui)
@@ -91,4 +95,4 @@ client/
 
 1. Crie `client/src/modules/<nome>/<Nome>Page.tsx`.
 2. Registre em `client/src/modules.tsx`.
-3. Se precisar de dados, crie `server/<nome>.ts` com um `Router` e a tabela em `db.ts`, e monte em `server/index.ts` depois do `requireAuth`.
+3. Se precisar de dados, crie `server/<nome>.ts` com um `Router` e a tabela em `db.ts`, e monte em `server/app.ts` depois do `requireAuth`.

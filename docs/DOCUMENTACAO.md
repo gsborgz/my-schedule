@@ -1,0 +1,334 @@
+# My Schedule: documentação técnica
+
+Este documento reúne o que foi construído até agora, as regras de negócio, as decisões de arquitetura (e o motivo de cada uma) e os problemas já encontrados, com suas soluções. Para instruções rápidas de instalação, veja o [README](../README.md).
+
+---
+
+## 1. Objetivo e requisitos
+
+App **pessoal** de rotina, de um único usuário:
+
+- Agenda com atividades por dia e horário, repetindo semanalmente ou a cada N dias.
+- **Notificações push** no navegador e no celular, mesmo com o app fechado.
+- Acesso por **uma senha única**, sem login de usuário nem criação de conta.
+- Organizado em **módulos**. A Agenda está pronta; **Gastos** e **Lembretes** estão planejados.
+
+---
+
+## 2. Stack e decisões principais
+
+| Camada | Escolha | Por quê |
+| --- | --- | --- |
+| Frontend | React 19 + Vite, como **PWA** | O PWA é o que permite push no celular (no iPhone, só com o app instalado na Tela de Início). Não precisa de loja de apps. |
+| Backend | Node 24 + Express 5 | É simples e roda na Vercel como função (`api/index.ts`) |
+| Banco | **libSQL** (`@libsql/client`): **Turso** em produção, arquivo SQLite local no desenvolvimento | Mantém o SQL do SQLite. Em desenvolvimento não precisa de conta. A Vercel não tem disco persistente. |
+| Push | Web Push com **VAPID** (`web-push` v4) | É padrão web, sem depender de Firebase SDK nem de outro serviço pago |
+| Lembretes | Rota `/api/cron/reminders` chamada **a cada minuto** por um agendador externo (cron-job.org) | Funções da Vercel não ficam ligadas, então não dá para usar `setInterval`. O Cron da Vercel no plano Hobby só roda uma vez por dia. |
+| Hospedagem | Vercel (plano Hobby) | Grátis, com HTTPS (obrigatório para push) e deploy pelo Git |
+| Roteamento do frontend | Hash (`#/agenda`) | Não exige configurar fallback de SPA no servidor nem na CDN |
+| Execução do TS no servidor | `tsx` local, com imports terminando em `.js` | A Vercel compila o TS e não aceita imports terminados em `.ts`. O `tsx` resolve `.js` → `.ts` no desenvolvimento. |
+| Código compartilhado | Pasta `shared/` com TS puro, sem dependências | Regras usadas pelo servidor e pelo navegador (como a recorrência) ficam num lugar só, sem cópias que podem divergir. As duas `tsconfig` incluem a pasta. |
+
+### Evolução da arquitetura
+
+1. **Versão inicial:** servidor Node sempre ligado, `node:sqlite` em arquivo e `setInterval` disparando lembretes a cada 20s.
+2. **Migração para a Vercel:** o banco passou para libSQL/Turso, o agendador virou uma rota de cron, e o Express foi separado em `app.ts` (rotas) e `index.ts` (só local).
+3. **Correção do Turso:** a integração da Vercel criava uma branch vazia por deploy (seção 7.3). O app passou a usar variáveis próprias (`APP_DATABASE_*`) apontando para o banco principal.
+
+---
+
+## 3. Arquitetura
+
+```
+                 ┌───────────────────────── Vercel ─────────────────────────┐
+ Navegador/PWA   │  CDN: dist/ (frontend, sw.js, manifest, ícones)          │
+ ───────────────►│                                                          │
+  /api/*         │  Função api/index.ts ──► server/app.ts (Express)         │──► Turso (banco principal)
+                 └──────────────────────────────────────────────────────────┘
+                                   ▲                         │
+ cron-job.org ── a cada minuto ────┘ /api/cron/reminders     │ web-push (assinado com VAPID)
+ (Authorization: Bearer CRON_SECRET)                         ▼
+                                       Serviço de push (Google FCM / Apple / Mozilla)
+                                                             │
+                                                             ▼
+                                     Service worker (sw.js) ──► notificação no aparelho
+```
+
+### Estrutura de pastas
+
+```
+api/index.ts              Entrada da Vercel: exporta o app Express
+server/
+  env.ts                  Carrega .env (só se existir), importado antes de tudo
+  config.ts               Lê e valida as variáveis de ambiente; escolhe o banco
+  app.ts                  Rotas: sessão, cron, módulos (exportado)
+  index.ts                Servidor LOCAL: serve dist/ e roda o agendador a cada 30s
+  auth.ts                 Senha única, cookie assinado, limite de tentativas
+  db.ts                   Cliente libSQL, schema, migrações, tabela meta
+  activities.ts           CRUD e validação das atividades
+  scheduler.ts            Calcula e envia os lembretes devidos
+  push.ts                 Inscrições push, envio e diagnóstico
+client/
+  index.html
+  public/sw.js            Service worker: recebe o push e mostra a notificação
+  public/manifest.webmanifest, public/icons/
+  src/App.tsx             Controla login/logout
+  src/modules.tsx         Registro dos módulos
+  src/components/         Layout, Login, Modal, NotificationPanel, Icons
+  src/lib/api.ts          Cliente HTTP
+  src/lib/push.ts         Ativar/desativar push no navegador
+  src/lib/days.ts         Datas e semana; adapta Date → shared/recurrence
+  src/modules/agenda/     AgendaPage, ActivityForm
+shared/
+  recurrence.ts           Regras de repetição (occursOn): fonte única, usada pelo servidor e pelo frontend
+scripts/
+  setup.mjs               Gera/completa o .env (não sobrescreve valores)
+  gen-icons.mjs           Gera os PNGs do PWA sem dependências
+vercel.json               Build, rewrite /api/* → /api, cabeçalhos do sw.js
+```
+
+---
+
+## 4. Autenticação
+
+- **Senha única** em `APP_PASSWORD`. A comparação é feita sobre os hashes SHA-256, com `timingSafeEqual`.
+- **Sessão:** cookie `ms_session`, com `httpOnly`, `sameSite=lax` e `secure` em HTTPS. Dura **90 dias**.
+  - O valor é `<expiração>.<HMAC-SHA256(expiração, SESSION_SECRET)>`. É **stateless**: não fica guardado no banco.
+  - O logout só apaga o cookie. Para **derrubar todas as sessões**, troque o `SESSION_SECRET`.
+- **Limite de tentativas:** 10 a cada 15 min por IP. Fica em memória, então na Vercel vale por instância da função. É uma proteção básica, não absoluta.
+- **Rotas públicas:** `GET /api/session`, `POST /api/login`, `POST /api/logout` e `/api/cron/reminders`, que é protegida pelo `CRON_SECRET`. Todas as outras rotas `/api/*` exigem sessão.
+- No frontend, qualquer resposta 401 dispara o evento `auth:expired` e o app volta para a tela de login.
+
+---
+
+## 5. Módulo Agenda
+
+### 5.1 Modelo de atividade
+
+| Campo | Regra |
+| --- | --- |
+| `title` | Obrigatório, até 120 caracteres |
+| `notes` | Opcional, até 2000 caracteres |
+| `repeatType` | `weekly` (dias da semana) ou `interval` (a cada N dias) |
+| `days` | `weekly`: lista de 0 a 6 (**0 = domingo**), pelo menos um dia. `interval`: `[]` |
+| `startDate` | `interval`: `YYYY-MM-DD`, data da primeira ocorrência. `weekly`: `null` |
+| `intervalDays` | `interval`: de 1 a 365. `weekly`: `null` |
+| `startTime` | `HH:MM`, obrigatório |
+| `endTime` | `HH:MM` opcional. Se informado, precisa ser **maior** que o início. Não há atividade que passe da meia-noite. |
+| `remindBefore` | Minutos de antecedência (0 = na hora, máximo 1440). `null` = sem lembrete |
+| `color` | `#rrggbb`. Se for inválida, vira `#6366f1` |
+| `enabled` | Se for falso, a atividade aparece apagada na agenda e **não gera lembrete** |
+
+A validação é feita no **servidor** (`server/activities.ts`). O formulário só guia o preenchimento.
+
+### 5.2 Recorrência
+
+A regra fica num lugar só, `shared/recurrence.ts`, a função `occursOn(regra, "YYYY-MM-DD", diaDaSemana)`. Dois lados a usam:
+- **Servidor:** o agendador decide se envia o lembrete.
+- **Frontend:** a agenda decide em quais dias a atividade aparece. O cálculo é feito no navegador para que a navegação entre semanas seja instantânea. O `client/src/lib/days.ts` só converte o `Date` local para data e dia da semana.
+
+- `weekly`: a atividade ocorre se o dia da semana da data está em `days`.
+- `interval`: a atividade ocorre se `data >= startDate` e `(data − startDate) em dias % intervalDays === 0`. A diferença é calculada em UTC sobre datas puras, para não sofrer com fuso nem horário de verão.
+
+### 5.3 Interface
+
+- **Desktop (> 1000px):** a semana inteira em 7 colunas, de segunda a domingo.
+- **Celular e tablet:** um dia por vez, com abas no topo. Cada aba mostra o dia da semana, o dia do mês e um ponto quando há atividades. Há um botão flutuante "+".
+- **Navegação** entre semanas com ‹ › e um botão "Hoje".
+- **Cards:**
+  - Mostram horário, título, observações, repetição (🔁) e lembrete (🔔).
+  - A atividade em andamento ganha o selo **"agora"**; as que já passaram ficam esmaecidas.
+  - Clicar num card abre a edição.
+- **Formulário:**
+  - Seletor de repetição: "Dias da semana" ou "A cada N dias".
+  - Atalhos de dias: Seg a Sex, Fim de semana e Todos.
+  - Prévia das próximas datas no modo "a cada N dias".
+  - Botão ✕ para limpar o término, porque o seletor de hora do celular não tem como apagar.
+
+O frontend usa o **fuso do navegador** para "hoje" e "agora". O servidor usa o `APP_TIMEZONE`. Os dois são considerados iguais (America/Sao_Paulo).
+
+---
+
+## 6. Notificações push
+
+### 6.1 Fluxo de inscrição (`client/src/lib/push.ts`)
+
+1. O service worker `/sw.js` é registrado ao abrir o app.
+2. O usuário toca no sino e em "Ativar". O navegador pede permissão.
+3. O app busca a chave pública em `GET /api/push/public-key` e chama `pushManager.subscribe`.
+4. A inscrição (endpoint + chaves) é enviada para `POST /api/push/subscribe`. O servidor faz um upsert por endpoint.
+5. Sempre que o painel verifica o status, a inscrição é **reenviada**. É uma operação idempotente que recupera o caso de o banco ter sido recriado.
+6. Se a inscrição existente usa **outra chave VAPID**, o app a desfaz e cria uma nova.
+
+### 6.2 VAPID
+
+- É um **par de chaves** gerado junto (`npx web-push generate-vapid-keys` ou `npm run setup`). Não pode ser um texto aleatório.
+- A chave **pública** vai para o navegador. A **privada** fica só no servidor e assina cada envio.
+- O `VAPID_SUBJECT` é um contato, `mailto:...` ou `https://...`, enviado ao serviço de push.
+- **Nunca troque o par em produção** depois que houver aparelhos inscritos: cada um teria que reativar o push.
+
+### 6.3 Envio (`server/push.ts`)
+
+- O envio vai para **todos** os aparelhos inscritos, com `TTL` de 30 min e `urgency: high`.
+- Respostas **404 ou 410** removem a inscrição, porque ela expirou ou foi cancelada.
+- Os erros são devolvidos ao "Enviar teste" com o serviço, o código e a mensagem, o que ajuda no diagnóstico.
+
+### 6.4 Agendador de lembretes (`server/scheduler.ts`)
+
+`runReminders(now)` pode ser chamado quantas vezes for preciso e não duplica envios:
+
+1. Considera os **últimos 6 minutos**: o atual mais 5 para trás (`LOOKBACK_MINUTES = 5`). Assim, atrasos ou execuções puladas do cron externo não perdem lembretes.
+2. Para cada atividade ativa com lembrete e cada minuto `t` dessa janela, calcula a ocorrência que começaria em `t + remindBefore`, no fuso `APP_TIMEZONE`. Se o horário bate com `startTime` e `occursOn` é verdadeiro para aquela data, o lembrete é devido.
+   - Calcular pela data da ocorrência faz o lembrete de um evento às **00:05**, com 10 min de antecedência, disparar às **23:55 do dia anterior**.
+3. **Deduplicação:** antes de enviar, faz `INSERT OR IGNORE` em `notification_log (activity_id, fire_key)`, com `fire_key = "YYYY-MM-DDTmmmm"` (data e minuto do disparo). Se a linha já existia, não envia.
+4. Grava `meta.last_cron_run`, que aparece no painel como "Agendador: última execução há X min".
+5. Na virada de cada hora, apaga entradas do `notification_log` com mais de 7 dias.
+
+**Quem chama:**
+- **Produção:** cron-job.org, a cada minuto, em `GET https://<app>/api/cron/reminders` com `Authorization: Bearer <CRON_SECRET>`. Sem o cabeçalho certo, a rota responde 401. Se o `CRON_SECRET` não estiver definido, responde 503.
+- **Local:** o próprio `server/index.ts` chama a cada 30s.
+
+### 6.5 Painel de notificações (sino)
+
+O painel mostra:
+- o status no aparelho atual: ativadas, desativadas, bloqueadas, sem suporte, precisa instalar (iOS) ou sem HTTPS;
+- os botões Ativar, Enviar teste e Desativar;
+- um diagnóstico com os **aparelhos inscritos** e o **agendador**, que fica em alerta se não rodou nos últimos 5 minutos.
+
+---
+
+## 7. Banco de dados
+
+### 7.1 Tabelas (`server/db.ts`)
+
+| Tabela | Uso |
+| --- | --- |
+| `activities` | Atividades da agenda. `days` guarda um JSON. |
+| `push_subscriptions` | `endpoint` (chave primária), `keys` (JSON), `user_agent` |
+| `notification_log` | `(activity_id, fire_key)`: lembretes já enviados |
+| `meta` | Chave/valor: `last_cron_run`. Também há `db_id` e `db_created_at`, sobras de um diagnóstico removido, que podem ser apagadas. |
+
+### 7.2 Migrações
+
+- `ensureSchema()` roda uma vez por instância, antes de qualquer rota `/api`.
+- Executa os `CREATE TABLE IF NOT EXISTS` e depois compara `PRAGMA table_info(activities)` com `ACTIVITY_COLUMNS`, aplicando `ALTER TABLE ADD COLUMN` no que faltar. Foi assim que `repeat_type`, `start_date` e `interval_days` entraram sem perder dados.
+- **Para adicionar uma coluna nova:** inclua em `ACTIVITY_COLUMNS` com um valor padrão compatível com as linhas existentes. Nunca altere ou remova colunas por esse mecanismo.
+
+### 7.3 Qual banco é usado (`server/config.ts`)
+
+A escolha segue esta ordem de prioridade:
+
+1. **`APP_DATABASE_URL` + `APP_DATABASE_TOKEN`**: o banco **principal** do Turso. É o que se **usa em produção**, configurado só no ambiente Production.
+2. `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`: criadas pela integração.
+3. `file:data/app.db`: só no desenvolvimento local.
+
+Na Vercel (`VERCEL` definida), se não houver banco remoto, o app **para com erro** em vez de usar o disco temporário.
+
+> **Incidente: dados sumindo a cada deploy.** A integração Turso do Marketplace da Vercel cria uma **branch nova e vazia (`dpl-...`) a cada deploy** e aponta `TURSO_DATABASE_URL` para ela. O banco principal (`database-blue-desert`) ficava vazio e cada deploy começava do zero.
+>
+> **Solução:** as variáveis próprias `APP_DATABASE_*`, apontando para o banco principal. Elas não são alteradas pela integração.
+>
+> **Pendente:** desconectar o projeto da integração Turso na Vercel (**Disconnect**, nunca **Delete**) para parar de criar branches, porque cada branch conta no limite de bancos do plano grátis. Depois, apagar as branches `dpl-...` antigas.
+
+---
+
+## 8. Frontend
+
+- **Módulos:** registrados em `client/src/modules.tsx` com `{ id, label, icon, component?, soon? }`. A rota é `#/<id>`, e módulos com `soon` mostram "em construção".
+- **Layout:**
+  - **Desktop:** os módulos ficam no cabeçalho.
+  - **Celular (≤ 720px):** os módulos viram uma barra fixa no rodapé, e o cabeçalho mostra o nome do app, o sino e o botão sair.
+- **Estilo:**
+  - Um único arquivo, `client/src/styles.css`, com variáveis CSS.
+  - Tema claro/escuro automático pelo `prefers-color-scheme`.
+  - Respeita as áreas seguras do celular (`env(safe-area-inset-*)`).
+- **PWA:**
+  - O `manifest.webmanifest` usa `display: standalone` e `start_url: /#/agenda`.
+  - Os ícones são gerados por `npm run icons`.
+  - O `sw.js` não faz cache, só trata push e clique na notificação. Ele é servido com `Cache-Control: no-cache` para que as atualizações cheguem logo.
+
+---
+
+## 9. Deploy e configuração
+
+### 9.1 Variáveis de ambiente
+
+| Variável | Local | Vercel (Production) | Observação |
+| --- | --- | --- | --- |
+| `APP_PASSWORD` | ✅ | ✅ | Senha de acesso |
+| `SESSION_SECRET` | ✅ | ✅ | Aleatório. Trocar derruba as sessões. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | ✅ | ✅ | Par gerado junto. Não trocar em produção. |
+| `VAPID_SUBJECT` | ✅ | ✅ | `mailto:` ou `https://` |
+| `APP_TIMEZONE` | ✅ | ✅ | `America/Sao_Paulo`. Os servidores da Vercel rodam em UTC. |
+| `CRON_SECRET` | ✅ | ✅ | Aleatório. O mesmo valor vai no cabeçalho do cron-job.org. |
+| `APP_DATABASE_URL` / `APP_DATABASE_TOKEN` | — | ✅ | Banco **principal** do Turso |
+| `TURSO_*` | — | (integração) | Não usar. Veja a seção 7.3. |
+| `PORT`, `DATA_DIR` | opcional | — | Só local |
+
+O `npm run setup` gera ou completa o `.env` local. O `.env` está no `.gitignore`; só o `.env.example` vai para o Git.
+
+### 9.2 Vercel
+
+O `vercel.json` define:
+- **Build:** framework `vite`, `buildCommand: npm run build` e `outputDirectory: dist`.
+- **API:** o rewrite `/api/(.*)` → `/api` manda todas as rotas da API para a função `api/index.ts`.
+- **Service worker:** `/sw.js` com `no-cache`.
+
+### 9.3 Custos (plano gratuito)
+
+- **Turso grátis:** uso estimado de ~1 milhão de linhas lidas e ~50 mil escritas por mês, muito abaixo dos limites. O único risco é o limite de quantidade de bancos, causado pelas branches por deploy (seção 7.3).
+- **Vercel Hobby:** ~43 mil chamadas de cron por mês, bem dentro do limite.
+- **cron-job.org:** grátis.
+- Os limites exatos dos planos mudam com o tempo. Confira nos sites de cada serviço.
+
+---
+
+## 10. Desenvolvimento local
+
+```bash
+npm install
+npm run setup -- "minha-senha"   # gera .env (não sobrescreve valores existentes)
+npm run dev                      # API (tsx watch) em :3000 + Vite em :5173 (proxy /api)
+npm run typecheck                # tsc do client e do server
+npm run build                    # gera dist/
+npm start                        # serve dist/ + API em :3000, com agendador local
+```
+
+- Localmente o banco é `data/app.db` (no `.gitignore`) e não precisa de conta no Turso.
+- O push funciona em `localhost` sem HTTPS. Para testar no celular, use um túnel HTTPS (ex.: `cloudflared`).
+
+---
+
+## 11. Problemas já resolvidos (referência)
+
+| Problema | Causa | Solução |
+| --- | --- | --- |
+| Os dados sumiam a cada deploy | A integração Turso cria uma branch vazia por deploy | `APP_DATABASE_*` apontando para o banco principal (seção 7.3) |
+| No celular, os botões do topo sumiam e o menu de módulos aparecia em cima | O `backdrop-filter` do cabeçalho faz o `position: fixed` dos filhos ficar relativo a ele | No celular, o cabeçalho fica sem `backdrop-filter` |
+| "Registration failed - push service error" | O Brave desativa o push do Google por padrão | Ativar "Use Google services for push messaging" em `brave://settings/privacy`. O app agora explica isso ao usuário. No Android, usar o Chrome para instalar o PWA. |
+| Não era possível apagar o horário de término | O seletor de hora do celular não tem opção de limpar | Botão ✕ ao lado do campo |
+| `web-push` sem export default | A v4 é ESM e só tem exports nomeados | `import * as webpush from 'web-push'` |
+| Teste de horário errado no Windows | O `TZ` do Git Bash não tem a base de fusos e cai em UTC | Calcular horários com `Intl` pelo Node |
+
+---
+
+## 12. Pendências e próximos passos
+
+- [ ] Desconectar o projeto da integração Turso na Vercel e apagar as branches `dpl-...`.
+- [ ] Apagar `db_id` e `db_created_at` da tabela `meta` (opcional).
+- [ ] Módulo **Gastos**.
+- [ ] Módulo **Lembretes** (avulsos).
+- [ ] Tipo de repetição **"uma vez só"** (evento em data específica).
+- [ ] Atividades que passam da meia-noite (hoje, o término precisa ser maior que o início).
+
+### Como adicionar um módulo
+
+1. Crie `client/src/modules/<nome>/<Nome>Page.tsx` e registre em `client/src/modules.tsx` (removendo o `soon`).
+2. Se precisar de dados:
+   - crie `server/<nome>.ts` exportando um `Router`;
+   - adicione as tabelas ao `SCHEMA` em `server/db.ts`;
+   - monte o router em `server/app.ts`, **depois** de `app.use('/api', requireAuth)`.
+3. Use imports com extensão `.js` no servidor, por exemplo `import { db } from './db.js'`.
+4. Se uma regra precisar valer no servidor e no navegador (cálculo de datas, formatação de valores…), coloque-a em `shared/`:
+   - TS puro, sem importar nada de `server/` ou `client/` nem bibliotecas de Node ou do navegador;
+   - importe no servidor com `../shared/<arquivo>.js` e no cliente sem extensão.

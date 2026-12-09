@@ -1,4 +1,6 @@
-// Regras de repetição das atividades (espelhadas em client/src/lib/recurrence.ts).
+// Regras de repetição das atividades. Fonte única, usada pelo servidor (agendador de
+// lembretes) e pelo frontend (quais dias a agenda exibe). Sem dependências: só TS puro,
+// para rodar igual nos dois lados.
 
 export type RepeatType = 'weekly' | 'interval';
 
@@ -12,7 +14,7 @@ export interface Recurrence {
   intervalDays: number | null;
 }
 
-/** Dias entre duas datas "YYYY-MM-DD" (b - a). */
+/** Dias entre duas datas "YYYY-MM-DD" (b - a). Calculado em UTC para não sofrer com fuso/horário de verão. */
 export function daysBetween(a: string, b: string): number {
   const toUtc = (s: string) => {
     const [y, m, d] = s.split('-').map(Number);
@@ -21,7 +23,7 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((toUtc(b) - toUtc(a)) / 86_400_000);
 }
 
-/** A atividade acontece nesta data? (`weekday` = dia da semana da data, 0 = domingo) */
+/** A atividade acontece nesta data? `date` = "YYYY-MM-DD", `weekday` = dia da semana dessa data (0 = domingo). */
 export function occursOn(r: Recurrence, date: string, weekday: number): boolean {
   if (r.repeatType === 'interval') {
     if (!r.startDate || !r.intervalDays || date < r.startDate) return false;

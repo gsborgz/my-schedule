@@ -1,3 +1,4 @@
+import { occursOn as occursOnISO } from '../../../shared/recurrence';
 import type { Activity } from '../types';
 
 export const DAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -43,22 +44,9 @@ export function formatISODate(iso: string): string {
   return `${d}/${String(m).padStart(2, '0')}/${y}`;
 }
 
-function daysBetween(a: string, b: string): number {
-  const toUtc = (s: string) => {
-    const [y, m, d] = s.split('-').map(Number);
-    return Date.UTC(y, m - 1, d);
-  };
-  return Math.round((toUtc(b) - toUtc(a)) / 86_400_000);
-}
-
-/** A atividade acontece nesta data? (mesma regra de server/recurrence.ts) */
+/** A atividade acontece nesta data local? (regra em shared/recurrence.ts) */
 export function occursOn(a: Activity, date: Date): boolean {
-  if (a.repeatType === 'interval') {
-    const iso = toISODate(date);
-    if (!a.startDate || !a.intervalDays || iso < a.startDate) return false;
-    return daysBetween(a.startDate, iso) % a.intervalDays === 0;
-  }
-  return a.days.includes(date.getDay());
+  return occursOnISO(a, toISODate(date), date.getDay());
 }
 
 export function describeRepeat(a: Activity): string {

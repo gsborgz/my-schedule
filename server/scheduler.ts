@@ -2,7 +2,7 @@ import { listActivities, type Activity } from './activities.js';
 import { config } from './config.js';
 import { db, setMeta } from './db.js';
 import { sendToAll } from './push.js';
-import { occursOn } from './recurrence.js';
+import { occursOn } from '../shared/recurrence.js';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
