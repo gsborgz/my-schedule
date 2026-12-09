@@ -10,7 +10,7 @@ App pessoal de rotina. Funciona no navegador e no celular (como PWA), protegido 
 | --------- | --------------- | ---------------------------------------------------------------- |
 | Agenda    | ✅ pronto       | Atividades por dia da semana e horário, com lembrete por push   |
 | Gastos    | 🚧 em breve     | Controle de gastos                                               |
-| Lembretes | 🚧 em breve     | Lembretes avulsos                                                |
+| Lembretes | ✅ pronto       | Lembretes avulsos com data/hora, push com botões Feito/Adiar     |
 
 ## Stack
 

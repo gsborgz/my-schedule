@@ -23,3 +23,17 @@ export interface Activity {
 }
 
 export type ActivityInput = Omit<Activity, 'id'>;
+
+export interface Reminder {
+  id: number;
+  title: string;
+  notes: string;
+  /** "YYYY-MM-DD" ou null */
+  dueDate: string | null;
+  /** "HH:MM" ou null (exige dueDate). Push só é enviado com data e hora. */
+  dueTime: string | null;
+  /** ISO de quando foi concluído, ou null */
+  doneAt: string | null;
+}
+
+export type ReminderInput = Pick<Reminder, 'title' | 'notes' | 'dueDate' | 'dueTime'>;

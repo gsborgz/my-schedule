@@ -1,5 +1,5 @@
 // Service worker: recebe os push do servidor e mostra a notificação,
-// mesmo com o app fechado.
+// mesmo com o app fechado. Também trata os botões da notificação (ex.: Feito / Adiar).
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
@@ -19,26 +19,57 @@ self.addEventListener('push', (event) => {
       badge: '/icons/badge-72.png',
       tag: data.tag,
       renotify: Boolean(data.tag),
-      data: { url: data.url || '/' },
+      requireInteraction: Boolean(data.requireInteraction),
+      actions: data.actions || [],
+      data: { url: data.url || '/', actionUrl: data.actionUrl, actionToken: data.actionToken },
     }),
   );
 });
 
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+async function openApp(url) {
+  const target = new URL(url, self.location.origin).href;
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) {
+    if (new URL(client.url).origin === self.location.origin) {
+      await client.focus();
+      if ('navigate' in client) await client.navigate(target);
+      return;
+    }
+  }
+  await self.clients.openWindow(target);
+}
 
-  event.waitUntil(
-    (async () => {
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of windows) {
-        if (new URL(client.url).origin === self.location.origin) {
-          await client.focus();
-          if ('navigate' in client) await client.navigate(url);
-          return;
+/** Avisa as abas abertas para recarregarem os dados (ex.: lembrete concluído pela notificação). */
+async function notifyClients(message) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) client.postMessage(message);
+}
+
+self.addEventListener('notificationclick', (event) => {
+  const notification = event.notification;
+  const { url, actionUrl, actionToken } = notification.data || {};
+  notification.close();
+
+  // Clique num botão: executa a ação no servidor sem abrir o app.
+  if (event.action && actionUrl) {
+    event.waitUntil(
+      (async () => {
+        try {
+          const res = await fetch(actionUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: event.action, token: actionToken }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          await notifyClients({ type: 'data-changed', source: 'notification-action' });
+        } catch {
+          // Se falhar (ex.: sem internet), abre o app para o usuário resolver por lá.
+          await openApp(url || '/');
         }
-      }
-      await self.clients.openWindow(url);
-    })(),
-  );
+      })(),
+    );
+    return;
+  }
+
+  event.waitUntil(openApp(url || '/'));
 });

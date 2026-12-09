@@ -35,6 +35,23 @@ export function weekStart(d: Date, weekOffset = 0): Date {
   return addDays(r, -((r.getDay() + 6) % 7) + weekOffset * 7);
 }
 
+/** "HH:MM" no fuso local. */
+export function toHHMM(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** "Hoje", "Amanhã", "Ontem" ou "Qua, 12/12" (com ano se não for o atual). */
+export function relativeDayLabel(iso: string): string {
+  const today = new Date();
+  if (iso === toISODate(today)) return 'Hoje';
+  if (iso === toISODate(addDays(today, 1))) return 'Amanhã';
+  if (iso === toISODate(addDays(today, -1))) return 'Ontem';
+  const [y, m, d] = iso.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const base = `${DAY_SHORT[date.getDay()]}, ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+  return y === today.getFullYear() ? base : `${base}/${y}`;
+}
+
 export function formatDayMonth(d: Date): string {
   return `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
 }

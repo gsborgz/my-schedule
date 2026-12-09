@@ -6,7 +6,7 @@ import express from 'express';
 import app from './app.js';
 import { config } from './config.js';
 import { ensureSchema } from './db.js';
-import { runReminders } from './scheduler.js';
+import { runScheduledJobs } from './scheduler.js';
 
 const dist = path.resolve('dist');
 if (fs.existsSync(dist)) {
@@ -25,7 +25,7 @@ app.listen(config.port, async () => {
   await ensureSchema();
 
   // Localmente o próprio servidor faz o papel do cron.
-  const run = () => runReminders().catch((err) => console.error('[reminders]', err));
+  const run = () => runScheduledJobs().catch((err) => console.error('[cron]', err));
   run();
   setInterval(run, 30_000);
   console.log(`[reminders] agendador local ativo (fuso: ${config.timeZone})`);

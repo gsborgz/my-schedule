@@ -1,4 +1,4 @@
-import type { Activity, ActivityInput } from '../types';
+import type { Activity, ActivityInput, Reminder, ReminderInput } from '../types';
 
 export class ApiError extends Error {
   status: number;
@@ -35,6 +35,14 @@ export const api = {
     create: (input: ActivityInput) => request<Activity>('POST', '/api/activities', input),
     update: (id: number, input: ActivityInput) => request<Activity>('PUT', `/api/activities/${id}`, input),
     remove: (id: number) => request<void>('DELETE', `/api/activities/${id}`),
+  },
+
+  reminders: {
+    list: () => request<Reminder[]>('GET', '/api/reminders'),
+    create: (input: ReminderInput) => request<Reminder>('POST', '/api/reminders', input),
+    update: (id: number, input: ReminderInput) => request<Reminder>('PUT', `/api/reminders/${id}`, input),
+    setDone: (id: number, done: boolean) => request<Reminder>('PATCH', `/api/reminders/${id}/done`, { done }),
+    remove: (id: number) => request<void>('DELETE', `/api/reminders/${id}`),
   },
 
   push: {

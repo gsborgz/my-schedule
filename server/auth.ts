@@ -13,6 +13,18 @@ function safeEqual(a: Buffer, b: Buffer): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+/**
+ * Token para ações feitas fora do app (ex.: botões da notificação), que podem chegar sem
+ * cookie de sessão. Vale só para o `scope` assinado (ex.: "reminder:12").
+ */
+export function signScope(scope: string): string {
+  return sign(`scope:${scope}`);
+}
+
+export function verifyScope(scope: string, token: unknown): boolean {
+  return typeof token === 'string' && safeEqual(Buffer.from(token), Buffer.from(signScope(scope)));
+}
+
 function createToken(): string {
   const exp = String(Date.now() + MAX_AGE_MS);
   return `${exp}.${sign(exp)}`;

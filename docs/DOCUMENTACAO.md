@@ -11,7 +11,7 @@ App **pessoal** de rotina, de um único usuário:
 - Agenda com atividades por dia e horário, repetindo semanalmente ou a cada N dias.
 - **Notificações push** no navegador e no celular, mesmo com o app fechado.
 - Acesso por **uma senha única**, sem login de usuário nem criação de conta.
-- Organizado em **módulos**. A Agenda está pronta; **Gastos** e **Lembretes** estão planejados.
+- Organizado em **módulos**. **Agenda** e **Lembretes** estão prontos; **Gastos** está planejado.
 
 ---
 
@@ -65,12 +65,14 @@ server/
   index.ts                Servidor LOCAL: serve dist/ e roda o agendador a cada 30s
   auth.ts                 Senha única, cookie assinado, limite de tentativas
   db.ts                   Cliente libSQL, schema, migrações, tabela meta
-  activities.ts           CRUD e validação das atividades
-  scheduler.ts            Calcula e envia os lembretes devidos
+  activities.ts           CRUD e validação das atividades (Agenda)
+  reminders.ts            CRUD, envio e ações da notificação (Lembretes)
+  scheduler.ts            Jobs do cron: lembretes da Agenda + runDueReminders
+  time.ts                 localTime(): data/hora no fuso APP_TIMEZONE
   push.ts                 Inscrições push, envio e diagnóstico
 client/
   index.html
-  public/sw.js            Service worker: recebe o push e mostra a notificação
+  public/sw.js            Service worker: mostra a notificação e trata os botões (Feito/Adiar)
   public/manifest.webmanifest, public/icons/
   src/App.tsx             Controla login/logout
   src/modules.tsx         Registro dos módulos
@@ -79,6 +81,7 @@ client/
   src/lib/push.ts         Ativar/desativar push no navegador
   src/lib/days.ts         Datas e semana; adapta Date → shared/recurrence
   src/modules/agenda/     AgendaPage, ActivityForm
+  src/modules/lembretes/  RemindersPage, ReminderForm
 shared/
   recurrence.ts           Regras de repetição (occursOn): fonte única, usada pelo servidor e pelo frontend
 scripts/
@@ -96,7 +99,13 @@ vercel.json               Build, rewrite /api/* → /api, cabeçalhos do sw.js
   - O valor é `<expiração>.<HMAC-SHA256(expiração, SESSION_SECRET)>`. É **stateless**: não fica guardado no banco.
   - O logout só apaga o cookie. Para **derrubar todas as sessões**, troque o `SESSION_SECRET`.
 - **Limite de tentativas:** 10 a cada 15 min por IP. Fica em memória, então na Vercel vale por instância da função. É uma proteção básica, não absoluta.
-- **Rotas públicas:** `GET /api/session`, `POST /api/login`, `POST /api/logout` e `/api/cron/reminders`, que é protegida pelo `CRON_SECRET`. Todas as outras rotas `/api/*` exigem sessão.
+- **Rotas públicas:**
+  - `GET /api/session`, `POST /api/login` e `POST /api/logout`;
+  - `/api/cron/reminders`, protegida pelo `CRON_SECRET`;
+  - `POST /api/reminders/:id/action`, protegida por um token assinado que vale só para aquele lembrete (seção 6).
+
+  Todas as outras rotas `/api/*` exigem sessão.
+- **Token de ação:** `signScope("reminder:<id>")` = HMAC com o `SESSION_SECRET`. Ele vai dentro do push para que os botões da notificação funcionem mesmo sem cookie. Não expira, mas só permite concluir ou adiar aquele lembrete. Trocar o `SESSION_SECRET` invalida os tokens das notificações já enviadas.
 - No frontend, qualquer resposta 401 dispara o evento `auth:expired` e o app volta para a tela de login.
 
 ---
@@ -149,6 +158,70 @@ O frontend usa o **fuso do navegador** para "hoje" e "agora". O servidor usa o `
 
 ---
 
+## 5B. Módulo Lembretes
+
+Itens **avulsos**, que acontecem uma vez só. O que se repete fica na Agenda.
+
+### 5B.1 Modelo
+
+| Campo | Regra |
+| --- | --- |
+| `title` | Obrigatório, até 120 caracteres |
+| `notes` | Opcional, até 2000 caracteres |
+| `dueDate` | `YYYY-MM-DD`, opcional |
+| `dueTime` | `HH:MM`, opcional. **Exige `dueDate`.** |
+| `doneAt` | ISO de quando foi concluído, ou `null` |
+| `notified_at` (só no banco) | Quando o push foi enviado. Também é marcado ao salvar um horário já passado. |
+
+### 5B.2 Regras de notificação
+
+- **Quando há push:** só com **data e hora**. Com só a data, o lembrete aparece em "Hoje" naquele dia, sem push.
+- **Atraso:** o envio acontece **mesmo atrasado**. Se o cron ficar fora do ar, o lembrete sai quando ele voltar. A Agenda só olha os últimos 5 minutos, porque lembrete de atividade recorrente perde o sentido depois; um lembrete avulso ainda vale.
+- **Horário no passado:** ao salvar um horário estritamente **anterior ao minuto atual**, o `notified_at` é preenchido e **não há push retroativo**. O item aparece como atrasado. Um horário igual ao minuto atual ainda é enviado.
+- **Ao editar:** o `notified_at` é recalculado. Mudar para um horário futuro faz o lembrete notificar de novo.
+- **Deduplicação:** `UPDATE ... SET notified_at = ? WHERE id = ? AND notified_at IS NULL`, feito antes do envio. Se não alterou nenhuma linha, outra execução já enviou.
+- **Concluir ou reabrir:** não mexe no `notified_at`, então reabrir não dispara push de novo.
+
+### 5B.3 Botões da notificação
+
+O push leva:
+- `actions`: **✓ Feito** e **Adiar 15 min**;
+- `requireInteraction: true`: a notificação fica na tela até você interagir;
+- `actionUrl` e `actionToken`.
+
+Fluxo:
+1. O `sw.js` recebe o clique num botão e faz `POST /api/reminders/:id/action` com `{ action, token }`, **sem abrir o app**.
+2. **done:** preenche `done_at`.
+3. **snooze:** define data e hora como agora + `SNOOZE_MINUTES` (15) no fuso do app, limpa `notified_at` e `done_at`, e o cron envia de novo.
+4. O SW avisa as abas abertas (`postMessage({ type: 'data-changed' })`), que recarregam a lista.
+5. Se a requisição falhar, o SW abre o app.
+
+**No iPhone** o iOS não mostra os botões; tocar na notificação só abre o app.
+
+### 5B.4 Interface
+
+- **Grupos:** **Atrasados** (data passada ou hoje com hora passada, em vermelho), **Hoje**, **Próximos**, **Sem data** e **Concluídos**. Os concluídos ficam recolhidos e o servidor devolve só os dos últimos 30 dias.
+- **Ordenação:** por data e hora. No mesmo dia, os itens sem hora vêm depois dos com hora.
+- **Adição rápida:** um campo no topo; Enter cria um lembrete sem data.
+- **Formulário:**
+  - atalhos **Hoje**, **Amanhã** e **Em 1 hora**, mais "Sem data" para limpar;
+  - a hora fica desabilitada até haver data;
+  - um aviso explica se vai haver notificação.
+- **Atualização:** a lista recarrega ao voltar o app para o primeiro plano e ao receber a mensagem do SW.
+
+### 5B.5 API (com sessão)
+
+| Método e rota | Ação |
+| --- | --- |
+| `GET /api/reminders` | Pendentes + concluídos nos últimos 30 dias |
+| `POST /api/reminders` | Cria |
+| `PUT /api/reminders/:id` | Edita (título, notas, data, hora) |
+| `PATCH /api/reminders/:id/done` | `{ done: boolean }`: conclui ou reabre |
+| `DELETE /api/reminders/:id` | Exclui |
+| `POST /api/reminders/:id/action` | **Sem sessão**, com token: `{ action: 'done' \| 'snooze', token }` |
+
+---
+
 ## 6. Notificações push
 
 ### 6.1 Fluxo de inscrição (`client/src/lib/push.ts`)
@@ -173,16 +246,24 @@ O frontend usa o **fuso do navegador** para "hoje" e "agora". O servidor usa o `
 - Respostas **404 ou 410** removem a inscrição, porque ela expirou ou foi cancelada.
 - Os erros são devolvidos ao "Enviar teste" com o serviço, o código e a mensagem, o que ajuda no diagnóstico.
 
-### 6.4 Agendador de lembretes (`server/scheduler.ts`)
+### 6.4 Agendador (`server/scheduler.ts`)
 
-`runReminders(now)` pode ser chamado quantas vezes for preciso e não duplica envios:
+A cada chamada do cron, `runScheduledJobs(now)` executa:
+1. `runActivityReminders(now)`: lembretes das atividades da **Agenda**, detalhados abaixo;
+2. `runDueReminders(now)`: itens do módulo **Lembretes** já vencidos e não notificados (seção 5B.2);
+3. grava `meta.last_cron_run`, que aparece no painel como "Agendador: última execução há X min".
+
+A resposta da rota é `{ agenda: [...títulos], reminders: [...títulos] }`.
+
+O horário local vem de `server/time.ts` (`localTime()`, no fuso `APP_TIMEZONE`).
+
+`runActivityReminders(now)` pode ser chamado quantas vezes for preciso e não duplica envios:
 
 1. Considera os **últimos 6 minutos**: o atual mais 5 para trás (`LOOKBACK_MINUTES = 5`). Assim, atrasos ou execuções puladas do cron externo não perdem lembretes.
 2. Para cada atividade ativa com lembrete e cada minuto `t` dessa janela, calcula a ocorrência que começaria em `t + remindBefore`, no fuso `APP_TIMEZONE`. Se o horário bate com `startTime` e `occursOn` é verdadeiro para aquela data, o lembrete é devido.
    - Calcular pela data da ocorrência faz o lembrete de um evento às **00:05**, com 10 min de antecedência, disparar às **23:55 do dia anterior**.
 3. **Deduplicação:** antes de enviar, faz `INSERT OR IGNORE` em `notification_log (activity_id, fire_key)`, com `fire_key = "YYYY-MM-DDTmmmm"` (data e minuto do disparo). Se a linha já existia, não envia.
-4. Grava `meta.last_cron_run`, que aparece no painel como "Agendador: última execução há X min".
-5. Na virada de cada hora, apaga entradas do `notification_log` com mais de 7 dias.
+4. Na virada de cada hora, apaga entradas do `notification_log` com mais de 7 dias.
 
 **Quem chama:**
 - **Produção:** cron-job.org, a cada minuto, em `GET https://<app>/api/cron/reminders` com `Authorization: Bearer <CRON_SECRET>`. Sem o cabeçalho certo, a rota responde 401. Se o `CRON_SECRET` não estiver definido, responde 503.
@@ -205,7 +286,8 @@ O painel mostra:
 | --- | --- |
 | `activities` | Atividades da agenda. `days` guarda um JSON. |
 | `push_subscriptions` | `endpoint` (chave primária), `keys` (JSON), `user_agent` |
-| `notification_log` | `(activity_id, fire_key)`: lembretes já enviados |
+| `notification_log` | `(activity_id, fire_key)`: lembretes de atividades já enviados |
+| `reminders` | Módulo Lembretes: `title`, `notes`, `due_date`, `due_time`, `notified_at`, `done_at` |
 | `meta` | Chave/valor: `last_cron_run`. Também há `db_id` e `db_created_at`, sobras de um diagnóstico removido, que podem ser apagadas. |
 
 ### 7.2 Migrações
@@ -317,7 +399,6 @@ npm start                        # serve dist/ + API em :3000, com agendador loc
 - [ ] Desconectar o projeto da integração Turso na Vercel e apagar as branches `dpl-...`.
 - [ ] Apagar `db_id` e `db_created_at` da tabela `meta` (opcional).
 - [ ] Módulo **Gastos**.
-- [ ] Módulo **Lembretes** (avulsos).
 - [ ] Tipo de repetição **"uma vez só"** (evento em data específica).
 - [ ] Atividades que passam da meia-noite (hoje, o término precisa ser maior que o início).
 

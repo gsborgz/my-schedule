@@ -14,7 +14,8 @@ import {
 import { config } from './config.js';
 import { ensureSchema } from './db.js';
 import { pushRouter } from './push.js';
-import { runReminders } from './scheduler.js';
+import { reminderActionRouter, remindersRouter } from './reminders.js';
+import { runScheduledJobs } from './scheduler.js';
 
 const app = express();
 app.set('trust proxy', 1); // respeita X-Forwarded-Proto atrás de proxy HTTPS
@@ -58,12 +59,16 @@ app.all('/api/cron/reminders', async (req, res) => {
   if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) {
     return void res.status(401).json({ error: 'Não autorizado' });
   }
-  res.json(await runReminders());
+  res.json(await runScheduledJobs());
 });
+
+// --- Botões da notificação (token assinado por lembrete, sem sessão) ---
+app.use('/api/reminders', reminderActionRouter);
 
 // --- Módulos (exigem senha) ---
 app.use('/api', requireAuth);
 app.use('/api/activities', activitiesRouter);
+app.use('/api/reminders', remindersRouter);
 app.use('/api/push', pushRouter);
 app.use('/api', (_req, res) => void res.status(404).json({ error: 'Rota não encontrada' }));
 

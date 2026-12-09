@@ -10,6 +10,12 @@ export interface PushPayload {
   body: string;
   url?: string;
   tag?: string;
+  /** Mantém a notificação na tela até o usuário interagir (desktop/Android). */
+  requireInteraction?: boolean;
+  /** Botões na notificação. O service worker faz POST em `actionUrl` com { action, token }. */
+  actions?: { action: string; title: string }[];
+  actionUrl?: string;
+  actionToken?: string;
 }
 
 export interface SendResult {

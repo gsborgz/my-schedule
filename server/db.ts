@@ -32,6 +32,18 @@ const SCHEMA = [
     fire_key    TEXT    NOT NULL,                -- "YYYY-MM-DDTmmmm" (data + minuto do dia)
     PRIMARY KEY (activity_id, fire_key)
   )`,
+  // Módulo Lembretes: itens avulsos com data/hora opcionais.
+  `CREATE TABLE IF NOT EXISTS reminders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    notes       TEXT NOT NULL DEFAULT '',
+    due_date    TEXT,                            -- "YYYY-MM-DD" ou NULL
+    due_time    TEXT,                            -- "HH:MM" ou NULL (exige due_date)
+    notified_at TEXT,                            -- ISO; push já enviado (ou horário passado ao salvar)
+    done_at     TEXT,                            -- ISO; concluído
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
   // Valores avulsos (ex.: última execução do agendador).
   `CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,

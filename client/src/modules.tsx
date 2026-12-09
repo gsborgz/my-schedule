@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { AgendaPage } from './modules/agenda/AgendaPage';
+import { RemindersPage } from './modules/lembretes/RemindersPage';
 
 /**
  * Registro de módulos do app. Para criar um novo módulo, crie a pasta em
@@ -16,5 +17,5 @@ export interface AppModule {
 export const MODULES: AppModule[] = [
   { id: 'agenda', label: 'Agenda', icon: '📅', component: AgendaPage },
   { id: 'gastos', label: 'Gastos', icon: '💰', soon: true },
-  { id: 'lembretes', label: 'Lembretes', icon: '📝', soon: true },
+  { id: 'lembretes', label: 'Lembretes', icon: '📝', component: RemindersPage },
 ];
