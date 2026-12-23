@@ -371,6 +371,11 @@ input:disabled { opacity: 0.5; }
 .finance-group-title .link { margin-right: 4px; }
 .finance-empty { margin: 0 4px; }
 .finance-category { padding: 0 8px; border-radius: 99px; background: var(--surface-2); color: var(--text); }
+.finance-actions { display: flex; gap: 12px; }
+.reminder-row.inactive { background: transparent; border-style: dashed; }
+.reminder-row.inactive .reminder-title, .reminder-row.inactive .finance-amount strong { color: var(--muted); }
+.reminder-row.inactive .finance-amount strong { text-decoration: line-through; font-weight: 500; }
+.reminder-row.inactive .status-pill { margin-left: 8px; font-size: 0.72rem; padding: 1px 8px; }
 .finance-amount { display: grid; justify-items: end; gap: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 720px) {

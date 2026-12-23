@@ -22,16 +22,17 @@ export interface Summary {
   ratio: number | null;
 }
 
+/** Soma do mês; itens inativos não contam. */
 export function totalOf(data: FinanceMonth, kind: FinanceKind): number {
-  const recurring = data.recurring.filter((r) => r.kind === kind).reduce((sum, r) => sum + expectedAmount(r), 0);
-  return data.oneOffs.filter((o) => o.kind === kind).reduce((sum, o) => sum + o.amount, recurring);
+  const recurring = data.recurring.filter((r) => r.active && r.kind === kind).reduce((sum, r) => sum + expectedAmount(r), 0);
+  return data.oneOffs.filter((o) => o.active && o.kind === kind).reduce((sum, o) => sum + o.amount, recurring);
 }
 
 export function summarize(data: FinanceMonth): Summary {
   const income = totalOf(data, 'income');
   const expense = totalOf(data, 'expense');
   const slack = data.recurring
-    .filter((r) => r.kind === 'expense' && r.monthAmount === null)
+    .filter((r) => r.active && r.kind === 'expense' && r.monthAmount === null)
     .reduce((sum, r) => sum + r.maxAmount - r.minAmount, 0);
   const ratio = income > 0 ? expense / income : expense > 0 ? Infinity : null;
   return { income, expense, left: income - expense, slack, ratio };
@@ -55,7 +56,7 @@ export function levelColor(ratio: number | null): string {
 
 /** O mesmo nível em texto, para não depender só da cor. */
 export function levelLabel(ratio: number | null): string {
-  if (ratio === null) return 'Nada cadastrado neste mês';
+  if (ratio === null) return 'Nenhum valor neste mês';
   if (ratio > 1) return 'Acima do disponível';
   if (ratio >= 0.9) return 'No limite';
   if (ratio >= 0.7) return 'Atenção';

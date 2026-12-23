@@ -41,6 +41,15 @@ export function FinancePage() {
     load();
   }
 
+  async function toggle(action: Promise<unknown>) {
+    try {
+      await action;
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   const currentMonth = toMonth(new Date());
   const loaded = data?.month === month ? data : null;
 
@@ -81,8 +90,8 @@ export function FinancePage() {
         <>
           <SummaryCard data={loaded} />
           <div className="finance-columns">
-            <Column title="Gastos" kind="expense" data={loaded} onOpen={setDraft} onValue={setValueItem} />
-            <Column title="Ganhos" kind="income" data={loaded} onOpen={setDraft} onValue={setValueItem} />
+            <Column title="Gastos" kind="expense" data={loaded} onOpen={setDraft} onValue={setValueItem} onToggle={toggle} />
+            <Column title="Ganhos" kind="income" data={loaded} onOpen={setDraft} onValue={setValueItem} onToggle={toggle} />
           </div>
           <button
             className="fab"
@@ -145,11 +154,24 @@ interface ColumnProps {
   data: FinanceMonth;
   onOpen: (d: FinanceDraft) => void;
   onValue: (r: RecurringItem) => void;
+  onToggle: (action: Promise<unknown>) => void;
 }
 
-function Column({ title, kind, data, onOpen, onValue }: ColumnProps) {
+function Column({ title, kind, data, onOpen, onValue, onToggle }: ColumnProps) {
   const recurring = data.recurring.filter((r) => r.kind === kind);
   const oneOffs = data.oneOffs.filter((o) => o.kind === kind);
+
+  // Só gastos podem ser inativados.
+  const toggleButton = (item: { title: string; active: boolean }, save: (active: boolean) => Promise<unknown>) =>
+    kind === 'expense' && (
+      <button
+        className="link small"
+        aria-label={`${item.active ? 'Inativar' : 'Ativar'}: ${item.title}`}
+        onClick={() => onToggle(save(!item.active))}
+      >
+        {item.active ? 'Inativar' : 'Ativar'}
+      </button>
+    );
 
   return (
     <div>
@@ -165,6 +187,7 @@ function Column({ title, kind, data, onOpen, onValue }: ColumnProps) {
             <Row
               key={r.id}
               title={r.title}
+              active={r.active}
               notes={r.notes}
               category={r.category}
               meta={
@@ -177,13 +200,18 @@ function Column({ title, kind, data, onOpen, onValue }: ColumnProps) {
               amount={`${pending ? 'até ' : ''}${formatMoney(expectedAmount(r))}`}
               onOpen={() => onOpen({ recurring: true, kind, item: r })}
               action={
-                <button
-                  className="link small"
-                  aria-label={`${pending ? 'Informar valor' : 'Ajustar mês'}: ${r.title}`}
-                  onClick={() => onValue(r)}
-                >
-                  {pending ? 'Informar valor' : 'Ajustar mês'}
-                </button>
+                <>
+                  {toggleButton(r, (active) => api.finance.setRecurringActive(r.id, data.month, active))}
+                  {r.active && (
+                    <button
+                      className="link small"
+                      aria-label={`${pending ? 'Informar valor' : 'Ajustar mês'}: ${r.title}`}
+                      onClick={() => onValue(r)}
+                    >
+                      {pending ? 'Informar valor' : 'Ajustar mês'}
+                    </button>
+                  )}
+                </>
               }
             />
           );
@@ -195,10 +223,12 @@ function Column({ title, kind, data, onOpen, onValue }: ColumnProps) {
           <Row
             key={o.id}
             title={o.title}
+            active={o.active}
             notes={o.notes}
             category={o.category}
             amount={formatMoney(o.amount)}
             onOpen={() => onOpen({ recurring: false, kind, item: o })}
+            action={toggleButton(o, (active) => api.finance.setOneOffActive(o.id, active))}
           />
         ))}
       </Group>
@@ -222,6 +252,7 @@ function Group({ title, empty, onAdd, children }: { title: string; empty: boolea
 
 interface RowProps {
   title: string;
+  active: boolean;
   notes: string;
   category: ExpenseCategory | null;
   meta?: string;
@@ -230,11 +261,14 @@ interface RowProps {
   action?: ReactNode;
 }
 
-function Row({ title, notes, category, meta, amount, onOpen, action }: RowProps) {
+function Row({ title, active, notes, category, meta, amount, onOpen, action }: RowProps) {
   return (
-    <li className="reminder-row">
+    <li className={`reminder-row ${active ? '' : 'inactive'}`}>
       <button className="reminder-body" onClick={onOpen}>
-        <span className="reminder-title">{title}</span>
+        <span className="reminder-title">
+          {title}
+          {!active && <span className="status-pill">Inativo</span>}
+        </span>
         {(category || meta || notes) && (
           <span className="reminder-meta">
             {category && <span className="finance-category">{categoryLabel(category)}</span>}
@@ -245,7 +279,7 @@ function Row({ title, notes, category, meta, amount, onOpen, action }: RowProps)
       </button>
       <div className="finance-amount">
         <strong>{amount}</strong>
-        {action}
+        {action && <span className="finance-actions">{action}</span>}
       </div>
     </li>
   );

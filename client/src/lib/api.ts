@@ -63,10 +63,15 @@ export const api = {
     /** Valor real só daquele mês; null volta para o valor cadastrado. */
     setMonthAmount: (id: number, month: string, amount: number | null) =>
       request<RecurringItem>('PUT', `/api/finance/recurring/${id}/months/${month}`, { amount }),
+    /** Vale de `month` em diante. */
+    setRecurringActive: (id: number, month: string, active: boolean) =>
+      request<RecurringItem>('PATCH', `/api/finance/recurring/${id}/active`, { month, active }),
     endRecurring: (id: number, month: string) => request<void>('POST', `/api/finance/recurring/${id}/end`, { month }),
     removeRecurring: (id: number) => request<void>('DELETE', `/api/finance/recurring/${id}`),
     createOneOff: (input: OneOffInput) => request<OneOffItem>('POST', '/api/finance/one-offs', input),
     updateOneOff: (id: number, input: OneOffInput) => request<OneOffItem>('PUT', `/api/finance/one-offs/${id}`, input),
+    setOneOffActive: (id: number, active: boolean) =>
+      request<OneOffItem>('PATCH', `/api/finance/one-offs/${id}/active`, { active }),
     removeOneOff: (id: number) => request<void>('DELETE', `/api/finance/one-offs/${id}`),
   },
 

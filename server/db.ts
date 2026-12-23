@@ -111,7 +111,9 @@ const ADDED_COLUMNS: Record<string, Record<string, string>> = {
   },
   // id de shared/finance.ts; NULL = sem categoria
   finance_recurring: { category: 'TEXT' },
-  finance_one_offs: { category: 'TEXT' },
+  // active: 0 = inativo (continua na lista, mas não entra nos totais)
+  finance_one_offs: { category: 'TEXT', active: 'INTEGER NOT NULL DEFAULT 1' },
+  finance_recurring_values: { active: 'INTEGER NOT NULL DEFAULT 1' },
 };
 
 async function migrate(): Promise<void> {

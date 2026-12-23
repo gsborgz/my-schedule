@@ -9,6 +9,7 @@ import { db } from './db.js';
 // - recorrente tem uma faixa [minAmount, maxAmount]; valor fixo = os dois iguais;
 // - mudar o valor de um recorrente vale do mês informado em diante (finance_recurring_values
 //   guarda um valor por "a partir de"), então os meses anteriores não mudam;
+// - inativar segue a mesma lógica: vale do mês informado em diante, até reativar;
 // - finance_month_values guarda o valor real de um recorrente em um mês específico;
 // - categoria é opcional e só existe em gastos (lista em shared/finance.ts).
 
@@ -28,6 +29,8 @@ function recurringFromRow(row: Row) {
     endMonth: row.end_month === null ? null : String(row.end_month),
     minAmount: Number(row.min_amount),
     maxAmount: Number(row.max_amount),
+    /** false = aparece na lista, mas não entra nos totais */
+    active: Number(row.active) === 1,
     /** valor real informado para o mês consultado, ou null */
     monthAmount: row.month_amount === null ? null : Number(row.month_amount),
   };
@@ -42,6 +45,7 @@ function oneOffFromRow(row: Row) {
     category: row.category as ExpenseCategory | null,
     month: String(row.month),
     amount: Number(row.amount),
+    active: Number(row.active) === 1,
   };
 }
 
@@ -92,10 +96,10 @@ function parseOneOff(body: unknown): (CommonInput & { amount: number }) | string
   return { ...common, amount: b.amount };
 }
 
-/** Recorrentes ativos no mês, com o valor vigente nele. */
+/** Recorrentes que existem no mês (inclusive inativos), com o valor vigente nele. */
 async function listRecurring(month: string, id: number | null = null) {
   const { rows } = await db.execute({
-    sql: `SELECT r.*, v.min_amount, v.max_amount, m.amount AS month_amount
+    sql: `SELECT r.*, v.min_amount, v.max_amount, v.active, m.amount AS month_amount
           FROM finance_recurring r
           JOIN finance_recurring_values v ON v.recurring_id = r.id AND v.from_month = (
             SELECT MAX(from_month) FROM finance_recurring_values WHERE recurring_id = r.id AND from_month <= :month
@@ -144,6 +148,19 @@ financeRouter.post('/recurring', async (req, res) => {
   res.status(201).json(item);
 });
 
+/**
+ * Garante uma linha de valores começando em `month` (cópia da vigente), para que um UPDATE
+ * com `from_month >= month` mude só um campo dali em diante, sem tocar nos meses anteriores.
+ */
+function startVersion(id: number, month: string) {
+  return {
+    sql: `INSERT OR IGNORE INTO finance_recurring_values (recurring_id, from_month, min_amount, max_amount, active)
+          SELECT recurring_id, ?, min_amount, max_amount, active FROM finance_recurring_values
+          WHERE recurring_id = ? AND from_month <= ? ORDER BY from_month DESC LIMIT 1`,
+    args: [month, id, month] as (string | number | null)[],
+  };
+}
+
 /** Nome, categoria e observações valem para todos os meses; o valor, só de `month` em diante. */
 financeRouter.put('/recurring/:id', async (req, res) => {
   const input = parseRecurring(req.body);
@@ -159,19 +176,41 @@ financeRouter.put('/recurring/:id', async (req, res) => {
       args: [input.title, input.notes, input.category, id] as (string | number | null)[],
     },
   ];
-  // Só mexe no histórico se o valor mudou: renomear não pode apagar reajustes posteriores.
+  // Só mexe no histórico se o valor mudou: renomear não pode desfazer reajustes posteriores.
   if (current.minAmount !== input.minAmount || current.maxAmount !== input.maxAmount) {
     statements.push(
-      { sql: 'DELETE FROM finance_recurring_values WHERE recurring_id = ? AND from_month >= ?', args: [id, input.month] },
+      startVersion(id, input.month),
       {
-        sql: 'INSERT INTO finance_recurring_values (recurring_id, from_month, min_amount, max_amount) VALUES (?, ?, ?, ?)',
-        args: [id, input.month, input.minAmount, input.maxAmount],
+        sql: 'UPDATE finance_recurring_values SET min_amount = ?, max_amount = ? WHERE recurring_id = ? AND from_month >= ?',
+        args: [input.minAmount, input.maxAmount, id, input.month],
       },
     );
   }
   await db.batch(statements, 'write');
   const [item] = await listRecurring(input.month, id);
   res.json(item);
+});
+
+/** Ativa ou inativa de `month` em diante. */
+financeRouter.patch('/recurring/:id/active', async (req, res) => {
+  const id = Number(req.params.id);
+  const { month, active } = (req.body ?? {}) as Record<string, unknown>;
+  if (!isMonth(month)) return void res.status(400).json({ error: 'Mês inválido' });
+  if (typeof active !== 'boolean') return void res.status(400).json({ error: 'Estado inválido' });
+  const [current] = await listRecurring(month, id);
+  if (!current) return void res.status(404).json({ error: 'Item não encontrado neste mês' });
+
+  await db.batch(
+    [
+      startVersion(id, month),
+      {
+        sql: 'UPDATE finance_recurring_values SET active = ? WHERE recurring_id = ? AND from_month >= ?',
+        args: [active ? 1 : 0, id, month],
+      },
+    ],
+    'write',
+  );
+  res.json({ ...current, active });
 });
 
 /** Valor real de um mês. `amount: null` volta para o valor cadastrado; 0 = não houve neste mês. */
@@ -260,6 +299,17 @@ financeRouter.put('/one-offs/:id', async (req, res) => {
             updated_at = datetime('now')
           WHERE id = ? RETURNING *`,
     args: [input.kind, input.title, input.notes, input.category, input.month, input.amount, Number(req.params.id)],
+  });
+  if (rows.length === 0) return void res.status(404).json({ error: 'Item não encontrado' });
+  res.json(oneOffFromRow(rows[0]));
+});
+
+financeRouter.patch('/one-offs/:id/active', async (req, res) => {
+  const active: unknown = req.body?.active;
+  if (typeof active !== 'boolean') return void res.status(400).json({ error: 'Estado inválido' });
+  const { rows } = await db.execute({
+    sql: "UPDATE finance_one_offs SET active = ?, updated_at = datetime('now') WHERE id = ? RETURNING *",
+    args: [active ? 1 : 0, Number(req.params.id)],
   });
   if (rows.length === 0) return void res.status(404).json({ error: 'Item não encontrado' });
   res.json(oneOffFromRow(rows[0]));

@@ -235,9 +235,10 @@ Compara o que será gasto no mês com o que estará disponível e mostra a sobra
 - **Unidades:** valores em **centavos** (inteiros) e meses em `YYYY-MM`.
 - **Tipos:** `expense` (gasto) ou `income` (ganho líquido). Cada um pode ser **mensal** ou **avulso** (só um mês).
 - **Mensal:** vale a partir do mês em que foi cadastrado. Tem `minAmount` e `maxAmount`; valor fixo é quando os dois são iguais. Só gastos podem ter faixa.
-- **Mudança de valor:** vale do mês exibido **em diante** e substitui reajustes posteriores. Os meses anteriores não mudam. Nome, categoria e observações valem para todos os meses.
+- **Mudança de valor:** vale do mês exibido **em diante** e substitui os valores de reajustes posteriores. Os meses anteriores não mudam. Nome, categoria e observações valem para todos os meses.
 - **Categoria:** opcional e só para gastos. A lista é fixa e fica em `shared/finance.ts`: Casa, Contas, Alimentação, Transporte, Saúde, Cursos, Entretenimento, Compras e Outros. O banco guarda o `id`, então o nome exibido pode mudar, mas um `id` em uso não deve ser trocado nem removido. `null` = sem categoria.
 - **Valor do mês:** o valor real de um item mensal naquele mês (a conta chegou, o salário veio diferente). Pode sair da faixa, e 0 significa que não houve. Voltar ao valor cadastrado apaga o registro.
+- **Inativo:** um gasto inativo continua na lista, mas **não entra em nenhum total**. No mensal, vale do mês exibido em diante, até ser reativado; os meses anteriores não mudam. O estado fica em `finance_recurring_values.active`, junto do valor vigente. No avulso, vale para o próprio item. A tela só oferece a opção para gastos.
 - **Encerrar:** o item some do mês exibido em diante e os anteriores são mantidos. **Excluir** apaga de todos os meses.
 
 ### 5C.2 Totais e cores (`client/src/modules/gastos/summary.ts`)
@@ -255,6 +256,8 @@ Compara o que será gasto no mês com o que estará disponível e mostra a sobra
 | `POST /api/finance/recurring` | Cria um item mensal a partir de `month` |
 | `PUT /api/finance/recurring/:id` | Edita; o valor muda de `month` em diante |
 | `PUT /api/finance/recurring/:id/months/:month` | `{ amount }`: valor real do mês; `null` desfaz |
+| `PATCH /api/finance/recurring/:id/active` | `{ month, active }`: ativa ou inativa de `month` em diante |
+| `PATCH /api/finance/one-offs/:id/active` | `{ active }`: ativa ou inativa um avulso |
 | `POST /api/finance/recurring/:id/end` | `{ month }`: encerra a partir do mês |
 | `DELETE /api/finance/recurring/:id` | Exclui de todos os meses |
 | `POST /api/finance/one-offs`, `PUT` e `DELETE /api/finance/one-offs/:id` | CRUD dos avulsos |
@@ -328,7 +331,7 @@ O painel mostra:
 | `notification_log` | `(activity_id, fire_key)`: lembretes de atividades já enviados |
 | `reminders` | Módulo Lembretes: `title`, `notes`, `due_date`, `due_time`, `notified_at`, `done_at` |
 | `finance_recurring` | Módulo Gastos: itens mensais, com `kind`, `start_month` e `end_month` |
-| `finance_recurring_values` | `(recurring_id, from_month)`: faixa de valor vigente a partir de um mês |
+| `finance_recurring_values` | `(recurring_id, from_month)`: faixa de valor e estado (`active`) vigentes a partir de um mês |
 | `finance_month_values` | `(recurring_id, month)`: valor real de um item mensal em um mês |
 | `finance_one_offs` | Gastos e ganhos avulsos de um mês |
 | `meta` | Chave/valor: `last_cron_run`. Também há `db_id` e `db_created_at`, sobras de um diagnóstico removido, que podem ser apagadas. |
@@ -336,7 +339,7 @@ O painel mostra:
 ### 7.2 Migrações
 
 - `ensureSchema()` roda uma vez por instância, antes de qualquer rota `/api`.
-- Executa os `CREATE TABLE IF NOT EXISTS` e depois compara o `PRAGMA table_info` de cada tabela de `ADDED_COLUMNS` com as colunas esperadas, aplicando `ALTER TABLE ADD COLUMN` no que faltar. Foi assim que `repeat_type`, `start_date`, `interval_days` (Agenda) e `category` (Gastos) entraram sem perder dados.
+- Executa os `CREATE TABLE IF NOT EXISTS` e depois compara o `PRAGMA table_info` de cada tabela de `ADDED_COLUMNS` com as colunas esperadas, aplicando `ALTER TABLE ADD COLUMN` no que faltar. Foi assim que `repeat_type`, `start_date`, `interval_days` (Agenda), `category` e `active` (Gastos) entraram sem perder dados.
 - **Para adicionar uma coluna nova:** inclua em `ADDED_COLUMNS`, na tabela certa, com um valor padrão compatível com as linhas existentes. Nunca altere ou remova colunas por esse mecanismo.
 
 ### 7.3 Qual banco é usado (`server/config.ts`)

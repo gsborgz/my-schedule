@@ -54,6 +54,8 @@ export interface RecurringItem {
   endMonth: string | null;
   minAmount: number;
   maxAmount: number;
+  /** false = aparece na lista, mas não entra nos totais */
+  active: boolean;
   /** valor real informado para o mês consultado, ou null */
   monthAmount: number | null;
 }
@@ -67,6 +69,7 @@ export interface OneOffItem {
   category: ExpenseCategory | null;
   month: string;
   amount: number;
+  active: boolean;
 }
 
 export interface FinanceMonth {
@@ -80,4 +83,4 @@ export type RecurringInput = Pick<
   RecurringItem,
   'kind' | 'title' | 'notes' | 'category' | 'minAmount' | 'maxAmount'
 > & { month: string };
-export type OneOffInput = Omit<OneOffItem, 'id'>;
+export type OneOffInput = Omit<OneOffItem, 'id' | 'active'>;
