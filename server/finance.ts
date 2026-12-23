@@ -18,6 +18,9 @@ type Kind = 'expense' | 'income';
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_CENTS = 9_999_999_999; // R$ 99.999.999,99
 
+/** datetime('now') do SQLite (UTC, sem fuso no texto) → ISO. */
+const toISO = (v: unknown) => `${String(v).replace(' ', 'T')}Z`;
+
 function recurringFromRow(row: Row) {
   return {
     id: Number(row.id),
@@ -33,6 +36,7 @@ function recurringFromRow(row: Row) {
     active: Number(row.active) === 1,
     /** valor real informado para o mês consultado, ou null */
     monthAmount: row.month_amount === null ? null : Number(row.month_amount),
+    createdAt: toISO(row.created_at),
   };
 }
 
@@ -46,6 +50,7 @@ function oneOffFromRow(row: Row) {
     month: String(row.month),
     amount: Number(row.amount),
     active: Number(row.active) === 1,
+    createdAt: toISO(row.created_at),
   };
 }
 

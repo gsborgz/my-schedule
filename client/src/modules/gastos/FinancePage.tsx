@@ -1,15 +1,35 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { categoryLabel, type ExpenseCategory } from '../../../../shared/finance';
 import { api } from '../../lib/api';
-import { addMonths, formatMoney, monthLabel, toMonth } from '../../lib/money';
-import type { FinanceKind, FinanceMonth, RecurringItem } from '../../types';
+import { addMonths, formatDateTime, formatMoney, monthLabel, toMonth } from '../../lib/money';
+import type { FinanceMonth, OneOffItem, RecurringItem } from '../../types';
+import { carriedMonth, cycleStart, inCycle } from './cycle';
 import { FinanceForm, type FinanceDraft } from './FinanceForm';
 import { MonthValueForm } from './MonthValueForm';
-import { expectedAmount, isVariable, levelColor, levelLabel, summarize, totalOf } from './summary';
+import {
+  columnOf,
+  expectedAmount,
+  isVariable,
+  levelColor,
+  levelLabel,
+  sumOneOffs,
+  summarize,
+  totalOf,
+  type ColumnId,
+} from './summary';
+
+/** `carried`: transportes do mês anterior que ainda estão no ciclo atual (só exibição). */
+type PageData = FinanceMonth & { carried: OneOffItem[] };
+
+const COLUMNS: { id: ColumnId; title: string }[] = [
+  { id: 'expense', title: 'Gastos' },
+  { id: 'transport', title: 'Transporte' },
+  { id: 'income', title: 'Ganhos' },
+];
 
 export function FinancePage() {
   const [month, setMonth] = useState(() => toMonth(new Date()));
-  const [data, setData] = useState<FinanceMonth | null>(null);
+  const [data, setData] = useState<PageData | null>(null);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<FinanceDraft | null>(null);
   const [valueItem, setValueItem] = useState<RecurringItem | null>(null);
@@ -18,11 +38,13 @@ export function FinancePage() {
   const load = useCallback(() => {
     // Trocando de mês rápido, só a resposta do último pedido vale.
     const request = ++lastRequest.current;
-    api.finance
-      .month(month)
-      .then((d) => {
+    const now = new Date();
+    const previous = carriedMonth(month, now);
+    Promise.all([api.finance.month(month), previous ? api.finance.month(previous) : null])
+      .then(([current, before]) => {
         if (request !== lastRequest.current) return;
-        setData(d);
+        const carried = before?.oneOffs.filter((o) => columnOf(o) === 'transport' && inCycle(o, now)) ?? [];
+        setData({ ...current, carried });
         setError('');
       })
       .catch((err) => request === lastRequest.current && setError(err.message));
@@ -90,8 +112,17 @@ export function FinancePage() {
         <>
           <SummaryCard data={loaded} />
           <div className="finance-columns">
-            <Column title="Gastos" kind="expense" data={loaded} onOpen={setDraft} onValue={setValueItem} onToggle={toggle} />
-            <Column title="Ganhos" kind="income" data={loaded} onOpen={setDraft} onValue={setValueItem} onToggle={toggle} />
+            {COLUMNS.map(({ id, title }) => (
+              <Column
+                key={id}
+                id={id}
+                title={title}
+                data={loaded}
+                onOpen={setDraft}
+                onValue={setValueItem}
+                onToggle={toggle}
+              />
+            ))}
           </div>
           <button
             className="fab"
@@ -149,17 +180,37 @@ function SummaryCard({ data }: { data: FinanceMonth }) {
 }
 
 interface ColumnProps {
+  id: ColumnId;
   title: string;
-  kind: FinanceKind;
-  data: FinanceMonth;
+  data: PageData;
   onOpen: (d: FinanceDraft) => void;
   onValue: (r: RecurringItem) => void;
   onToggle: (action: Promise<unknown>) => void;
 }
 
-function Column({ title, kind, data, onOpen, onValue, onToggle }: ColumnProps) {
-  const recurring = data.recurring.filter((r) => r.kind === kind);
-  const oneOffs = data.oneOffs.filter((o) => o.kind === kind);
+function Column({ id, title, data, onOpen, onValue, onToggle }: ColumnProps) {
+  const recurring = data.recurring.filter((r) => columnOf(r) === id);
+  const ofMonth = data.oneOffs.filter((o) => columnOf(o) === id);
+  const transport = id === 'transport';
+
+  // Transporte no mês atual: só o ciclo que começou no último dia 4 (ver cycle.ts).
+  const now = new Date();
+  const cycle = transport && data.month === toMonth(now);
+  const cycleLabel = cycleStart(now).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  const hidden = cycle ? ofMonth.filter((o) => !inCycle(o, now)) : [];
+  const carried = cycle ? data.carried : [];
+  const oneOffs = [...carried, ...ofMonth.filter((o) => !hidden.includes(o))];
+  const total = totalOf(data, id) - sumOneOffs(hidden) + sumOneOffs(carried);
+  const [showHidden, setShowHidden] = useState(false);
+
+  const kind = transport ? 'expense' : id;
+  const category = transport ? 'transport' : undefined; // pré-selecionada ao adicionar
+
+  // Em Transporte, a categoria seria repetida em toda linha; no lugar dela, vai quando foi salvo.
+  const details = (item: RecurringItem | OneOffItem) =>
+    transport
+      ? { category: null, savedAt: `Salvo em ${formatDateTime(item.createdAt)}` }
+      : { category: item.category };
 
   // Só gastos podem ser inativados.
   const toggleButton = (item: { title: string; active: boolean }, save: (active: boolean) => Promise<unknown>) =>
@@ -173,14 +224,28 @@ function Column({ title, kind, data, onOpen, onValue, onToggle }: ColumnProps) {
       </button>
     );
 
+  const oneOffRow = (o: OneOffItem) => (
+    <Row
+      key={o.id}
+      title={o.title}
+      active={o.active}
+      notes={o.notes}
+      {...details(o)}
+      meta={o.month !== data.month ? `conta em ${monthLabel(o.month)}` : ''}
+      amount={formatMoney(o.amount)}
+      onOpen={() => onOpen({ recurring: false, kind, item: o })}
+      action={toggleButton(o, (active) => api.finance.setOneOffActive(o.id, active))}
+    />
+  );
+
   return (
     <div>
       <div className="finance-column-title">
         <h2>{title}</h2>
-        <strong>{formatMoney(totalOf(data, kind))}</strong>
+        <strong>{formatMoney(total)}</strong>
       </div>
 
-      <Group title="Todo mês" empty={recurring.length === 0} onAdd={() => onOpen({ recurring: true, kind, item: null })}>
+      <Group title="Todo mês" empty={recurring.length === 0} onAdd={() => onOpen({ recurring: true, kind, category, item: null })}>
         {recurring.map((r) => {
           const pending = isVariable(r) && r.monthAmount === null;
           return (
@@ -189,7 +254,7 @@ function Column({ title, kind, data, onOpen, onValue, onToggle }: ColumnProps) {
               title={r.title}
               active={r.active}
               notes={r.notes}
-              category={r.category}
+              {...details(r)}
               meta={
                 isVariable(r)
                   ? `entre ${formatMoney(r.minAmount)} e ${formatMoney(r.maxAmount)}`
@@ -218,20 +283,23 @@ function Column({ title, kind, data, onOpen, onValue, onToggle }: ColumnProps) {
         })}
       </Group>
 
-      <Group title="Só neste mês" empty={oneOffs.length === 0} onAdd={() => onOpen({ recurring: false, kind, item: null })}>
-        {oneOffs.map((o) => (
-          <Row
-            key={o.id}
-            title={o.title}
-            active={o.active}
-            notes={o.notes}
-            category={o.category}
-            amount={formatMoney(o.amount)}
-            onOpen={() => onOpen({ recurring: false, kind, item: o })}
-            action={toggleButton(o, (active) => api.finance.setOneOffActive(o.id, active))}
-          />
-        ))}
+      <Group
+        title={cycle ? `Desde ${cycleLabel}` : 'Só neste mês'}
+        empty={oneOffs.length === 0}
+        onAdd={() => onOpen({ recurring: false, kind, category, item: null })}
+      >
+        {oneOffs.map(oneOffRow)}
       </Group>
+
+      {hidden.length > 0 && (
+        <div className="reminder-group">
+          <button className="group-title as-button" onClick={() => setShowHidden((v) => !v)} aria-expanded={showHidden}>
+            {showHidden ? '▾' : '▸'} Antes de {cycleLabel} <span className="muted">{hidden.length}</span>
+          </button>
+          <p className="muted small finance-empty">{formatMoney(sumOneOffs(hidden))} já somados em “Vou gastar”.</p>
+          {showHidden && <ul className="reminder-list finance-hidden">{hidden.map(oneOffRow)}</ul>}
+        </div>
+      )}
     </div>
   );
 }
@@ -256,12 +324,13 @@ interface RowProps {
   notes: string;
   category: ExpenseCategory | null;
   meta?: string;
+  savedAt?: string;
   amount: string;
   onOpen: () => void;
   action?: ReactNode;
 }
 
-function Row({ title, active, notes, category, meta, amount, onOpen, action }: RowProps) {
+function Row({ title, active, notes, category, meta, savedAt, amount, onOpen, action }: RowProps) {
   return (
     <li className={`reminder-row ${active ? '' : 'inactive'}`}>
       <button className="reminder-body" onClick={onOpen}>
@@ -269,10 +338,11 @@ function Row({ title, active, notes, category, meta, amount, onOpen, action }: R
           {title}
           {!active && <span className="status-pill">Inativo</span>}
         </span>
-        {(category || meta || notes) && (
+        {(category || meta || savedAt || notes) && (
           <span className="reminder-meta">
             {category && <span className="finance-category">{categoryLabel(category)}</span>}
             {meta && <span>{meta}</span>}
+            {savedAt && <span>{savedAt}</span>}
             {notes && <span className="reminder-notes">{notes}</span>}
           </span>
         )}

@@ -83,7 +83,7 @@ client/
   src/lib/days.ts         Datas e semana; adapta Date → shared/recurrence
   src/lib/money.ts        Formatação de dinheiro e contas com meses
   src/modules/agenda/     AgendaPage, ActivityForm
-  src/modules/gastos/     FinancePage, FinanceForm, MonthValueForm, MoneyInput, summary (totais e cores)
+  src/modules/gastos/     FinancePage, FinanceForm, MonthValueForm, MoneyInput, summary (totais e cores), cycle (ciclo do Transporte)
   src/modules/lembretes/  RemindersPage, ReminderForm
 shared/
   recurrence.ts           Regras de repetição (occursOn): fonte única, usada pelo servidor e pelo frontend
@@ -237,6 +237,11 @@ Compara o que será gasto no mês com o que estará disponível e mostra a sobra
 - **Mensal:** vale a partir do mês em que foi cadastrado. Tem `minAmount` e `maxAmount`; valor fixo é quando os dois são iguais. Só gastos podem ter faixa.
 - **Mudança de valor:** vale do mês exibido **em diante** e substitui os valores de reajustes posteriores. Os meses anteriores não mudam. Nome, categoria e observações valem para todos os meses.
 - **Categoria:** opcional e só para gastos. A lista é fixa e fica em `shared/finance.ts`: Casa, Contas, Alimentação, Transporte, Saúde, Cursos, Entretenimento, Compras e Outros. O banco guarda o `id`, então o nome exibido pode mudar, mas um `id` em uso não deve ser trocado nem removido. `null` = sem categoria.
+- **Transporte:** gastos com a categoria Transporte (`transport`), mensais ou avulsos, aparecem numa **coluna própria**, com a data e hora em que foram salvos pela primeira vez (`created_at`, exibido no fuso do navegador). Editar não muda essa data. Eles somam no total da coluna Transporte, e não no da coluna Gastos, mas entram normalmente no "Vou gastar" do mês. A divisão fica em `columnOf` (`summary.ts`).
+- **Ciclo do Transporte (`cycle.ts`):** todo **dia 4**, à 0h no fuso do navegador, os avulsos de transporte já salvos são ocultados e a lista passa a mostrar só os salvos dali em diante, até o próximo dia 4.
+  - Vale só no **mês atual**; os outros meses mostram tudo. Itens mensais não são ocultados.
+  - É só exibição: os ocultos **continuam no "Vou gastar"** e podem ser abertos em "Antes de 04/MM". O total da coluna considera o ciclo.
+  - Do dia 1 ao 3, a coluna mostra também os gastos do mês anterior que ainda estão no ciclo, com "conta em <mês>". Eles entram no total da coluna, mas não no do mês atual.
 - **Valor do mês:** o valor real de um item mensal naquele mês (a conta chegou, o salário veio diferente). Pode sair da faixa, e 0 significa que não houve. Voltar ao valor cadastrado apaga o registro.
 - **Inativo:** um gasto inativo continua na lista, mas **não entra em nenhum total**. No mensal, vale do mês exibido em diante, até ser reativado; os meses anteriores não mudam. O estado fica em `finance_recurring_values.active`, junto do valor vigente. No avulso, vale para o próprio item. A tela só oferece a opção para gastos.
 - **Encerrar:** o item some do mês exibido em diante e os anteriores são mantidos. **Excluir** apaga de todos os meses.

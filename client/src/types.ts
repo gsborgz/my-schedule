@@ -58,6 +58,8 @@ export interface RecurringItem {
   active: boolean;
   /** valor real informado para o mês consultado, ou null */
   monthAmount: number | null;
+  /** ISO de quando foi salvo pela primeira vez */
+  createdAt: string;
 }
 
 export interface OneOffItem {
@@ -70,6 +72,8 @@ export interface OneOffItem {
   month: string;
   amount: number;
   active: boolean;
+  /** ISO de quando foi salvo pela primeira vez */
+  createdAt: string;
 }
 
 export interface FinanceMonth {
@@ -83,4 +87,4 @@ export type RecurringInput = Pick<
   RecurringItem,
   'kind' | 'title' | 'notes' | 'category' | 'minAmount' | 'maxAmount'
 > & { month: string };
-export type OneOffInput = Omit<OneOffItem, 'id' | 'active'>;
+export type OneOffInput = Omit<OneOffItem, 'id' | 'active' | 'createdAt'>;

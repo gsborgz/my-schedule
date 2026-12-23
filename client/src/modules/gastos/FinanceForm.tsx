@@ -8,9 +8,11 @@ import { MoneyInput } from './MoneyInput';
 import { isVariable } from './summary';
 
 /** O que o formulário edita; `item: null` = novo (aí tipo e frequência podem ser trocados). */
-export type FinanceDraft =
-  | { recurring: true; kind: FinanceKind; item: RecurringItem | null }
-  | { recurring: false; kind: FinanceKind; item: OneOffItem | null };
+export type FinanceDraft = {
+  kind: FinanceKind;
+  /** categoria inicial de um item novo */
+  category?: ExpenseCategory;
+} & ({ recurring: true; item: RecurringItem | null } | { recurring: false; item: OneOffItem | null });
 
 interface Props {
   draft: FinanceDraft;
@@ -19,13 +21,15 @@ interface Props {
   onChanged: () => void;
 }
 
-export function FinanceForm({ draft, month, onClose, onChanged }: Props) {
+export function FinanceForm({ draft, month: viewedMonth, onClose, onChanged }: Props) {
   const { item } = draft;
+  // Um avulso fica no próprio mês, mesmo se editado a partir de outro (ver cycle.ts).
+  const month = !draft.recurring && draft.item ? draft.item.month : viewedMonth;
   const [kind, setKind] = useState(draft.kind);
   const [recurring, setRecurring] = useState(draft.recurring);
   const [title, setTitle] = useState(item?.title ?? '');
   const [notes, setNotes] = useState(item?.notes ?? '');
-  const [category, setCategory] = useState<ExpenseCategory | null>(item?.category ?? null);
+  const [category, setCategory] = useState<ExpenseCategory | null>(item ? item.category : (draft.category ?? null));
   const [ranged, setRanged] = useState(draft.recurring && draft.item !== null && isVariable(draft.item));
   const [min, setMin] = useState<number | null>(draft.recurring ? (draft.item?.minAmount ?? null) : null);
   /** valor único ou, na faixa, o máximo */
@@ -117,7 +121,7 @@ export function FinanceForm({ draft, month, onClose, onChanged }: Props) {
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={kind === 'expense' ? 'Ex.: Conta de luz' : 'Ex.: Salário líquido'}
+            placeholder={kind === 'income' ? 'Ex.: Salário líquido' : category === 'transport' ? 'Ex.: Uber' : 'Ex.: Conta de luz'}
             maxLength={120}
             autoFocus
             required

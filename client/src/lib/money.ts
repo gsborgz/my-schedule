@@ -20,6 +20,12 @@ export function addMonths(month: string, n: number): string {
   return toMonth(new Date(y, m - 1 + n, 1));
 }
 
+/** ISO → "23/12/2026 às 14:05", no fuso local. */
+export function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
 /** "dezembro de 2026" */
 export function monthLabel(month: string): string {
   const [y, m] = month.split('-').map(Number);
