@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { AgendaPage } from './modules/agenda/AgendaPage';
+import { FinancePage } from './modules/gastos/FinancePage';
 import { RemindersPage } from './modules/lembretes/RemindersPage';
 
 /**
@@ -16,6 +17,6 @@ export interface AppModule {
 
 export const MODULES: AppModule[] = [
   { id: 'agenda', label: 'Agenda', icon: '📅', component: AgendaPage },
-  { id: 'gastos', label: 'Gastos', icon: '💰', soon: true },
+  { id: 'gastos', label: 'Gastos', icon: '💰', component: FinancePage },
   { id: 'lembretes', label: 'Lembretes', icon: '📝', component: RemindersPage },
 ];

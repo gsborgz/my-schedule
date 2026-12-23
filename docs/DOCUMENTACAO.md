@@ -11,7 +11,7 @@ App **pessoal** de rotina, de um único usuário:
 - Agenda com atividades por dia e horário, repetindo semanalmente ou a cada N dias.
 - **Notificações push** no navegador e no celular, mesmo com o app fechado.
 - Acesso por **uma senha única**, sem login de usuário nem criação de conta.
-- Organizado em **módulos**. **Agenda** e **Lembretes** estão prontos; **Gastos** está planejado.
+- Organizado em **módulos**. **Agenda**, **Lembretes** e **Gastos** estão prontos.
 
 ---
 
@@ -67,6 +67,7 @@ server/
   db.ts                   Cliente libSQL, schema, migrações, tabela meta
   activities.ts           CRUD e validação das atividades (Agenda)
   reminders.ts            CRUD, envio e ações da notificação (Lembretes)
+  finance.ts              Gastos e ganhos: recorrentes, valores por mês e avulsos (Gastos)
   scheduler.ts            Jobs do cron: lembretes da Agenda + runDueReminders
   time.ts                 localTime(): data/hora no fuso APP_TIMEZONE
   push.ts                 Inscrições push, envio e diagnóstico
@@ -80,7 +81,9 @@ client/
   src/lib/api.ts          Cliente HTTP
   src/lib/push.ts         Ativar/desativar push no navegador
   src/lib/days.ts         Datas e semana; adapta Date → shared/recurrence
+  src/lib/money.ts        Formatação de dinheiro e contas com meses
   src/modules/agenda/     AgendaPage, ActivityForm
+  src/modules/gastos/     FinancePage, FinanceForm, MonthValueForm, MoneyInput, summary (totais e cores)
   src/modules/lembretes/  RemindersPage, ReminderForm
 shared/
   recurrence.ts           Regras de repetição (occursOn): fonte única, usada pelo servidor e pelo frontend
@@ -222,6 +225,40 @@ Fluxo:
 
 ---
 
+## 5C. Módulo Gastos
+
+Compara o que será gasto no mês com o que estará disponível e mostra a sobra.
+
+### 5C.1 Regras
+
+- **Unidades:** valores em **centavos** (inteiros) e meses em `YYYY-MM`.
+- **Tipos:** `expense` (gasto) ou `income` (ganho líquido). Cada um pode ser **mensal** ou **avulso** (só um mês).
+- **Mensal:** vale a partir do mês em que foi cadastrado. Tem `minAmount` e `maxAmount`; valor fixo é quando os dois são iguais. Só gastos podem ter faixa.
+- **Mudança de valor:** vale do mês exibido **em diante** e substitui reajustes posteriores. Os meses anteriores não mudam. Nome e observações valem para todos os meses.
+- **Valor do mês:** o valor real de um item mensal naquele mês (a conta chegou, o salário veio diferente). Pode sair da faixa, e 0 significa que não houve. Voltar ao valor cadastrado apaga o registro.
+- **Encerrar:** o item some do mês exibido em diante e os anteriores são mantidos. **Excluir** apaga de todos os meses.
+
+### 5C.2 Totais e cores (`client/src/modules/gastos/summary.ts`)
+
+- **Gasto previsto:** um gasto variável sem valor informado entra pelo **máximo** da faixa, para a sobra não ser otimista. A tela mostra também quanto seria no mínimo.
+- **Disponível:** soma dos ganhos do mês. A sobra de um mês **não** passa para o seguinte.
+- **Cor:** contínua, pela razão gasto ÷ disponível. Verde até 50%, laranja em 80% e vermelho a partir de 100%. Gasto sem nenhum ganho também é vermelho.
+- **Texto do nível:** Folga tranquila (< 70%), Atenção (< 90%), No limite (até 100%) e Acima do disponível.
+
+### 5C.3 API (com sessão)
+
+| Método e rota | Ação |
+| --- | --- |
+| `GET /api/finance/:month` | Itens mensais (com o valor vigente) e avulsos do mês |
+| `POST /api/finance/recurring` | Cria um item mensal a partir de `month` |
+| `PUT /api/finance/recurring/:id` | Edita; o valor muda de `month` em diante |
+| `PUT /api/finance/recurring/:id/months/:month` | `{ amount }`: valor real do mês; `null` desfaz |
+| `POST /api/finance/recurring/:id/end` | `{ month }`: encerra a partir do mês |
+| `DELETE /api/finance/recurring/:id` | Exclui de todos os meses |
+| `POST /api/finance/one-offs`, `PUT` e `DELETE /api/finance/one-offs/:id` | CRUD dos avulsos |
+
+---
+
 ## 6. Notificações push
 
 ### 6.1 Fluxo de inscrição (`client/src/lib/push.ts`)
@@ -288,6 +325,10 @@ O painel mostra:
 | `push_subscriptions` | `endpoint` (chave primária), `keys` (JSON), `user_agent` |
 | `notification_log` | `(activity_id, fire_key)`: lembretes de atividades já enviados |
 | `reminders` | Módulo Lembretes: `title`, `notes`, `due_date`, `due_time`, `notified_at`, `done_at` |
+| `finance_recurring` | Módulo Gastos: itens mensais, com `kind`, `start_month` e `end_month` |
+| `finance_recurring_values` | `(recurring_id, from_month)`: faixa de valor vigente a partir de um mês |
+| `finance_month_values` | `(recurring_id, month)`: valor real de um item mensal em um mês |
+| `finance_one_offs` | Gastos e ganhos avulsos de um mês |
 | `meta` | Chave/valor: `last_cron_run`. Também há `db_id` e `db_created_at`, sobras de um diagnóstico removido, que podem ser apagadas. |
 
 ### 7.2 Migrações
@@ -398,7 +439,6 @@ npm start                        # serve dist/ + API em :3000, com agendador loc
 
 - [ ] Desconectar o projeto da integração Turso na Vercel e apagar as branches `dpl-...`.
 - [ ] Apagar `db_id` e `db_created_at` da tabela `meta` (opcional).
-- [ ] Módulo **Gastos**.
 - [ ] Tipo de repetição **"uma vez só"** (evento em data específica).
 - [ ] Atividades que passam da meia-noite (hoje, o término precisa ser maior que o início).
 

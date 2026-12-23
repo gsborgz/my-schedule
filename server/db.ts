@@ -44,6 +44,43 @@ const SCHEMA = [
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  // Módulo Gastos. Valores em centavos; meses "YYYY-MM"; kind = 'expense' | 'income'.
+  `CREATE TABLE IF NOT EXISTS finance_recurring (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    notes       TEXT NOT NULL DEFAULT '',
+    start_month TEXT NOT NULL,
+    end_month   TEXT,                            -- último mês ativo; NULL = sem fim
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  // Valor vigente a partir de from_month (histórico de reajustes). Fixo: min = max.
+  `CREATE TABLE IF NOT EXISTS finance_recurring_values (
+    recurring_id INTEGER NOT NULL,
+    from_month   TEXT    NOT NULL,
+    min_amount   INTEGER NOT NULL,
+    max_amount   INTEGER NOT NULL,
+    PRIMARY KEY (recurring_id, from_month)
+  )`,
+  // Valor real de um recorrente em um mês específico.
+  `CREATE TABLE IF NOT EXISTS finance_month_values (
+    recurring_id INTEGER NOT NULL,
+    month        TEXT    NOT NULL,
+    amount       INTEGER NOT NULL,
+    PRIMARY KEY (recurring_id, month)
+  )`,
+  `CREATE TABLE IF NOT EXISTS finance_one_offs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT    NOT NULL,
+    title      TEXT    NOT NULL,
+    notes      TEXT    NOT NULL DEFAULT '',
+    month      TEXT    NOT NULL,
+    amount     INTEGER NOT NULL,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
+  )`,
+  'CREATE INDEX IF NOT EXISTS finance_one_offs_month ON finance_one_offs (month)',
   // Valores avulsos (ex.: última execução do agendador).
   `CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,

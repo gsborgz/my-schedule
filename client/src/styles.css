@@ -347,3 +347,35 @@ textarea { resize: vertical; }
 }
 .chip-btn:hover { border-color: var(--primary); }
 input:disabled { opacity: 0.5; }
+
+
+/* ---------- Gastos ---------- */
+.finance { max-width: 1000px; margin: 0 auto; --level-ok: #047857; --level-warn: #c9600a; --level-bad: #d11a1a; }
+@media (prefers-color-scheme: dark) {
+  .finance { --level-ok: #34d399; --level-warn: #fb923c; --level-bad: #f87171; }
+}
+.finance-month { min-width: 170px; }
+.finance-month::first-letter { text-transform: uppercase; }
+.level { color: var(--level); transition: color 0.3s; }
+
+.finance-summary { padding: 18px 20px; display: grid; gap: 12px; margin-bottom: 24px; }
+.finance-figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; }
+.finance-figures dt { color: var(--muted); font-size: 0.85rem; }
+.finance-figures dd { margin: 0; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.finance-bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.finance-bar span { display: block; height: 100%; border-radius: 99px; background: var(--level); transition: width 0.3s, background 0.3s; }
+
+.finance-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.finance-column-title, .finance-group-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.finance-column-title { margin: 0 4px 12px; font-variant-numeric: tabular-nums; }
+.finance-group-title .link { margin-right: 4px; }
+.finance-empty { margin: 0 4px; }
+.finance-amount { display: grid; justify-items: end; gap: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .finance-columns { grid-template-columns: 1fr; gap: 12px; }
+  .finance-figures { grid-template-columns: 1fr 1fr; }
+  .finance-figures dd { font-size: 1.15rem; }
+  .finance-left { grid-column: 1 / -1; order: -1; }
+  .finance-left dd { font-size: 1.9rem; }
+}

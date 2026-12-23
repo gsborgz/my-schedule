@@ -1,4 +1,14 @@
-import type { Activity, ActivityInput, Reminder, ReminderInput } from '../types';
+import type {
+  Activity,
+  ActivityInput,
+  FinanceMonth,
+  OneOffInput,
+  OneOffItem,
+  RecurringInput,
+  RecurringItem,
+  Reminder,
+  ReminderInput,
+} from '../types';
 
 export class ApiError extends Error {
   status: number;
@@ -43,6 +53,21 @@ export const api = {
     update: (id: number, input: ReminderInput) => request<Reminder>('PUT', `/api/reminders/${id}`, input),
     setDone: (id: number, done: boolean) => request<Reminder>('PATCH', `/api/reminders/${id}/done`, { done }),
     remove: (id: number) => request<void>('DELETE', `/api/reminders/${id}`),
+  },
+
+  finance: {
+    month: (month: string) => request<FinanceMonth>('GET', `/api/finance/${month}`),
+    createRecurring: (input: RecurringInput) => request<RecurringItem>('POST', '/api/finance/recurring', input),
+    updateRecurring: (id: number, input: RecurringInput) =>
+      request<RecurringItem>('PUT', `/api/finance/recurring/${id}`, input),
+    /** Valor real só daquele mês; null volta para o valor cadastrado. */
+    setMonthAmount: (id: number, month: string, amount: number | null) =>
+      request<RecurringItem>('PUT', `/api/finance/recurring/${id}/months/${month}`, { amount }),
+    endRecurring: (id: number, month: string) => request<void>('POST', `/api/finance/recurring/${id}/end`, { month }),
+    removeRecurring: (id: number) => request<void>('DELETE', `/api/finance/recurring/${id}`),
+    createOneOff: (input: OneOffInput) => request<OneOffItem>('POST', '/api/finance/one-offs', input),
+    updateOneOff: (id: number, input: OneOffInput) => request<OneOffItem>('PUT', `/api/finance/one-offs/${id}`, input),
+    removeOneOff: (id: number) => request<void>('DELETE', `/api/finance/one-offs/${id}`),
   },
 
   push: {

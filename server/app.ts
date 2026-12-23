@@ -13,6 +13,7 @@ import {
 } from './auth.js';
 import { config } from './config.js';
 import { ensureSchema } from './db.js';
+import { financeRouter } from './finance.js';
 import { pushRouter } from './push.js';
 import { reminderActionRouter, remindersRouter } from './reminders.js';
 import { runScheduledJobs } from './scheduler.js';
@@ -69,6 +70,7 @@ app.use('/api/reminders', reminderActionRouter);
 app.use('/api', requireAuth);
 app.use('/api/activities', activitiesRouter);
 app.use('/api/reminders', remindersRouter);
+app.use('/api/finance', financeRouter);
 app.use('/api/push', pushRouter);
 app.use('/api', (_req, res) => void res.status(404).json({ error: 'Rota não encontrada' }));
 

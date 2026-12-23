@@ -9,7 +9,7 @@ App pessoal de rotina. Funciona no navegador e no celular (como PWA), protegido 
 | Módulo    | Status          | Descrição                                                        |
 | --------- | --------------- | ---------------------------------------------------------------- |
 | Agenda    | ✅ pronto       | Atividades por dia da semana e horário, com lembrete por push   |
-| Gastos    | 🚧 em breve     | Controle de gastos                                               |
+| Gastos    | ✅ pronto       | Gastos e ganhos mensais ou avulsos, com a sobra prevista do mês  |
 | Lembretes | ✅ pronto       | Lembretes avulsos com data/hora, push com botões Feito/Adiar     |
 
 ## Stack
@@ -80,6 +80,7 @@ server/
   index.ts        servidor local (estáticos + agendador a cada 30s)
   auth.ts         senha única + cookie de sessão assinado
   activities.ts   CRUD da agenda
+  finance.ts      gastos e ganhos por mês
   push.ts         inscrições e envio de push
   scheduler.ts    calcula e envia os lembretes devidos
   db.ts           cliente libSQL + schema

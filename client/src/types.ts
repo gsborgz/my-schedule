@@ -37,3 +37,39 @@ export interface Reminder {
 }
 
 export type ReminderInput = Pick<Reminder, 'title' | 'notes' | 'dueDate' | 'dueTime'>;
+
+// Módulo Gastos. Valores em centavos; meses "YYYY-MM".
+export type FinanceKind = 'expense' | 'income';
+
+/** Gasto ou ganho que se repete todo mês. Valor fixo: minAmount === maxAmount. */
+export interface RecurringItem {
+  id: number;
+  kind: FinanceKind;
+  title: string;
+  notes: string;
+  startMonth: string;
+  endMonth: string | null;
+  minAmount: number;
+  maxAmount: number;
+  /** valor real informado para o mês consultado, ou null */
+  monthAmount: number | null;
+}
+
+export interface OneOffItem {
+  id: number;
+  kind: FinanceKind;
+  title: string;
+  notes: string;
+  month: string;
+  amount: number;
+}
+
+export interface FinanceMonth {
+  month: string;
+  recurring: RecurringItem[];
+  oneOffs: OneOffItem[];
+}
+
+/** `month`: mês a partir do qual o item (ou o novo valor) vale. */
+export type RecurringInput = Pick<RecurringItem, 'kind' | 'title' | 'notes' | 'minAmount' | 'maxAmount'> & { month: string };
+export type OneOffInput = Omit<OneOffItem, 'id'>;
