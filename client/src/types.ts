@@ -1,3 +1,4 @@
+import type { ExpenseCategory } from '../../shared/finance';
 import type { RepeatType } from '../../shared/recurrence';
 
 export type { RepeatType };
@@ -47,6 +48,8 @@ export interface RecurringItem {
   kind: FinanceKind;
   title: string;
   notes: string;
+  /** só em gastos; null = sem categoria */
+  category: ExpenseCategory | null;
   startMonth: string;
   endMonth: string | null;
   minAmount: number;
@@ -60,6 +63,8 @@ export interface OneOffItem {
   kind: FinanceKind;
   title: string;
   notes: string;
+  /** só em gastos; null = sem categoria */
+  category: ExpenseCategory | null;
   month: string;
   amount: number;
 }
@@ -71,5 +76,8 @@ export interface FinanceMonth {
 }
 
 /** `month`: mês a partir do qual o item (ou o novo valor) vale. */
-export type RecurringInput = Pick<RecurringItem, 'kind' | 'title' | 'notes' | 'minAmount' | 'maxAmount'> & { month: string };
+export type RecurringInput = Pick<
+  RecurringItem,
+  'kind' | 'title' | 'notes' | 'category' | 'minAmount' | 'maxAmount'
+> & { month: string };
 export type OneOffInput = Omit<OneOffItem, 'id'>;

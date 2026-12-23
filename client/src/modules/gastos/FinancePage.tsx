@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { categoryLabel, type ExpenseCategory } from '../../../../shared/finance';
 import { api } from '../../lib/api';
 import { addMonths, formatMoney, monthLabel, toMonth } from '../../lib/money';
 import type { FinanceKind, FinanceMonth, RecurringItem } from '../../types';
@@ -165,6 +166,7 @@ function Column({ title, kind, data, onOpen, onValue }: ColumnProps) {
               key={r.id}
               title={r.title}
               notes={r.notes}
+              category={r.category}
               meta={
                 isVariable(r)
                   ? `entre ${formatMoney(r.minAmount)} e ${formatMoney(r.maxAmount)}`
@@ -194,6 +196,7 @@ function Column({ title, kind, data, onOpen, onValue }: ColumnProps) {
             key={o.id}
             title={o.title}
             notes={o.notes}
+            category={o.category}
             amount={formatMoney(o.amount)}
             onOpen={() => onOpen({ recurring: false, kind, item: o })}
           />
@@ -220,19 +223,21 @@ function Group({ title, empty, onAdd, children }: { title: string; empty: boolea
 interface RowProps {
   title: string;
   notes: string;
+  category: ExpenseCategory | null;
   meta?: string;
   amount: string;
   onOpen: () => void;
   action?: ReactNode;
 }
 
-function Row({ title, notes, meta, amount, onOpen, action }: RowProps) {
+function Row({ title, notes, category, meta, amount, onOpen, action }: RowProps) {
   return (
     <li className="reminder-row">
       <button className="reminder-body" onClick={onOpen}>
         <span className="reminder-title">{title}</span>
-        {(meta || notes) && (
+        {(category || meta || notes) && (
           <span className="reminder-meta">
+            {category && <span className="finance-category">{categoryLabel(category)}</span>}
             {meta && <span>{meta}</span>}
             {notes && <span className="reminder-notes">{notes}</span>}
           </span>

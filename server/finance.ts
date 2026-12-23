@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { Row } from '@libsql/client';
+import { isExpenseCategory, type ExpenseCategory } from '../shared/finance.js';
 import { db } from './db.js';
 
 // Módulo Gastos: gastos e ganhos, recorrentes (todo mês) ou avulsos (um mês só).
@@ -8,7 +9,8 @@ import { db } from './db.js';
 // - recorrente tem uma faixa [minAmount, maxAmount]; valor fixo = os dois iguais;
 // - mudar o valor de um recorrente vale do mês informado em diante (finance_recurring_values
 //   guarda um valor por "a partir de"), então os meses anteriores não mudam;
-// - finance_month_values guarda o valor real de um recorrente em um mês específico.
+// - finance_month_values guarda o valor real de um recorrente em um mês específico;
+// - categoria é opcional e só existe em gastos (lista em shared/finance.ts).
 
 type Kind = 'expense' | 'income';
 
@@ -21,6 +23,7 @@ function recurringFromRow(row: Row) {
     kind: row.kind as Kind,
     title: String(row.title),
     notes: String(row.notes),
+    category: row.category as ExpenseCategory | null,
     startMonth: String(row.start_month),
     endMonth: row.end_month === null ? null : String(row.end_month),
     minAmount: Number(row.min_amount),
@@ -36,6 +39,7 @@ function oneOffFromRow(row: Row) {
     kind: row.kind as Kind,
     title: String(row.title),
     notes: String(row.notes),
+    category: row.category as ExpenseCategory | null,
     month: String(row.month),
     amount: Number(row.amount),
   };
@@ -53,6 +57,7 @@ interface CommonInput {
   kind: Kind;
   title: string;
   notes: string;
+  category: ExpenseCategory | null;
   month: string;
 }
 
@@ -62,8 +67,10 @@ function parseCommon(b: Record<string, unknown>): CommonInput | string {
   if (!title) return 'Informe um nome';
   if (title.length > 120) return 'Nome muito longo';
   const notes = typeof b.notes === 'string' ? b.notes.trim().slice(0, 2000) : '';
+  const category = b.kind === 'expense' ? (b.category ?? null) : null;
+  if (category !== null && !isExpenseCategory(category)) return 'Categoria inválida';
   if (!isMonth(b.month)) return 'Mês inválido';
-  return { kind: b.kind, title, notes, month: b.month };
+  return { kind: b.kind, title, notes, category, month: b.month };
 }
 
 function parseRecurring(body: unknown): (CommonInput & { minAmount: number; maxAmount: number }) | string {
@@ -122,8 +129,8 @@ financeRouter.post('/recurring', async (req, res) => {
   const [created] = await db.batch(
     [
       {
-        sql: 'INSERT INTO finance_recurring (kind, title, notes, start_month) VALUES (?, ?, ?, ?) RETURNING id',
-        args: [input.kind, input.title, input.notes, input.month],
+        sql: 'INSERT INTO finance_recurring (kind, title, notes, category, start_month) VALUES (?, ?, ?, ?, ?) RETURNING id',
+        args: [input.kind, input.title, input.notes, input.category, input.month],
       },
       {
         sql: `INSERT INTO finance_recurring_values (recurring_id, from_month, min_amount, max_amount)
@@ -137,7 +144,7 @@ financeRouter.post('/recurring', async (req, res) => {
   res.status(201).json(item);
 });
 
-/** Nome e observações valem para todos os meses; o valor, só de `month` em diante. */
+/** Nome, categoria e observações valem para todos os meses; o valor, só de `month` em diante. */
 financeRouter.put('/recurring/:id', async (req, res) => {
   const input = parseRecurring(req.body);
   if (typeof input === 'string') return void res.status(400).json({ error: input });
@@ -148,8 +155,8 @@ financeRouter.put('/recurring/:id', async (req, res) => {
 
   const statements = [
     {
-      sql: "UPDATE finance_recurring SET title = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
-      args: [input.title, input.notes, id] as (string | number)[],
+      sql: "UPDATE finance_recurring SET title = ?, notes = ?, category = ?, updated_at = datetime('now') WHERE id = ?",
+      args: [input.title, input.notes, input.category, id] as (string | number | null)[],
     },
   ];
   // Só mexe no histórico se o valor mudou: renomear não pode apagar reajustes posteriores.
@@ -239,8 +246,8 @@ financeRouter.post('/one-offs', async (req, res) => {
   const input = parseOneOff(req.body);
   if (typeof input === 'string') return void res.status(400).json({ error: input });
   const { rows } = await db.execute({
-    sql: 'INSERT INTO finance_one_offs (kind, title, notes, month, amount) VALUES (?, ?, ?, ?, ?) RETURNING *',
-    args: [input.kind, input.title, input.notes, input.month, input.amount],
+    sql: 'INSERT INTO finance_one_offs (kind, title, notes, category, month, amount) VALUES (?, ?, ?, ?, ?, ?) RETURNING *',
+    args: [input.kind, input.title, input.notes, input.category, input.month, input.amount],
   });
   res.status(201).json(oneOffFromRow(rows[0]));
 });
@@ -249,10 +256,10 @@ financeRouter.put('/one-offs/:id', async (req, res) => {
   const input = parseOneOff(req.body);
   if (typeof input === 'string') return void res.status(400).json({ error: input });
   const { rows } = await db.execute({
-    sql: `UPDATE finance_one_offs SET kind = ?, title = ?, notes = ?, month = ?, amount = ?,
+    sql: `UPDATE finance_one_offs SET kind = ?, title = ?, notes = ?, category = ?, month = ?, amount = ?,
             updated_at = datetime('now')
           WHERE id = ? RETURNING *`,
-    args: [input.kind, input.title, input.notes, input.month, input.amount, Number(req.params.id)],
+    args: [input.kind, input.title, input.notes, input.category, input.month, input.amount, Number(req.params.id)],
   });
   if (rows.length === 0) return void res.status(404).json({ error: 'Item não encontrado' });
   res.json(oneOffFromRow(rows[0]));

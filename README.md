@@ -86,6 +86,7 @@ server/
   db.ts           cliente libSQL + schema
 shared/
   recurrence.ts   regras de repetição (usadas pelo servidor e pelo frontend)
+  finance.ts      categorias dos gastos
 client/
   public/sw.js    service worker (recebe push e mostra a notificação)
   src/modules.tsx registro dos módulos (adicione novos aqui)

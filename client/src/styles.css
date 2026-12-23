@@ -370,6 +370,7 @@ input:disabled { opacity: 0.5; }
 .finance-column-title { margin: 0 4px 12px; font-variant-numeric: tabular-nums; }
 .finance-group-title .link { margin-right: 4px; }
 .finance-empty { margin: 0 4px; }
+.finance-category { padding: 0 8px; border-radius: 99px; background: var(--surface-2); color: var(--text); }
 .finance-amount { display: grid; justify-items: end; gap: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 720px) {

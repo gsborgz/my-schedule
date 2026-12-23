@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { EXPENSE_CATEGORIES, type ExpenseCategory } from '../../../../shared/finance';
 import { Modal } from '../../components/Modal';
 import { api } from '../../lib/api';
 import { formatMoney, monthLabel } from '../../lib/money';
@@ -24,6 +25,7 @@ export function FinanceForm({ draft, month, onClose, onChanged }: Props) {
   const [recurring, setRecurring] = useState(draft.recurring);
   const [title, setTitle] = useState(item?.title ?? '');
   const [notes, setNotes] = useState(item?.notes ?? '');
+  const [category, setCategory] = useState<ExpenseCategory | null>(item?.category ?? null);
   const [ranged, setRanged] = useState(draft.recurring && draft.item !== null && isVariable(draft.item));
   const [min, setMin] = useState<number | null>(draft.recurring ? (draft.item?.minAmount ?? null) : null);
   /** valor único ou, na faixa, o máximo */
@@ -52,7 +54,7 @@ export function FinanceForm({ draft, month, onClose, onChanged }: Props) {
     e.preventDefault();
     if (!amount) return setError('Informe um valor maior que zero');
     if (variable && (min === null || min >= amount)) return setError('O valor mínimo precisa ser menor que o máximo');
-    const common = { kind, title, notes, month };
+    const common = { kind, title, notes, category: kind === 'expense' ? category : null, month };
     run(() => {
       if (recurring) {
         const input = { ...common, minAmount: variable ? min! : amount, maxAmount: amount };
@@ -121,6 +123,20 @@ export function FinanceForm({ draft, month, onClose, onChanged }: Props) {
             required
           />
         </label>
+
+        {kind === 'expense' && (
+          <label>
+            Categoria
+            <select value={category ?? ''} onChange={(e) => setCategory((e.target.value || null) as ExpenseCategory | null)}>
+              <option value="">Sem categoria</option>
+              {EXPENSE_CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {recurring && kind === 'expense' && (
           <Segmented

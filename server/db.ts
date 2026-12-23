@@ -102,23 +102,30 @@ export async function getMeta(key: string): Promise<string | null> {
 
 let ready: Promise<void> | undefined;
 
-/** Colunas adicionadas depois da primeira versão (bancos existentes são atualizados). */
-const ACTIVITY_COLUMNS: Record<string, string> = {
-  repeat_type: "TEXT NOT NULL DEFAULT 'weekly'", // 'weekly' | 'interval'
-  start_date: 'TEXT', //                             "YYYY-MM-DD" (interval)
-  interval_days: 'INTEGER', //                       a cada N dias (interval)
+/** Colunas adicionadas depois da primeira versão, por tabela (bancos existentes são atualizados). */
+const ADDED_COLUMNS: Record<string, Record<string, string>> = {
+  activities: {
+    repeat_type: "TEXT NOT NULL DEFAULT 'weekly'", // 'weekly' | 'interval'
+    start_date: 'TEXT', //                             "YYYY-MM-DD" (interval)
+    interval_days: 'INTEGER', //                       a cada N dias (interval)
+  },
+  // id de shared/finance.ts; NULL = sem categoria
+  finance_recurring: { category: 'TEXT' },
+  finance_one_offs: { category: 'TEXT' },
 };
 
 async function migrate(): Promise<void> {
   await db.batch(SCHEMA, 'write');
-  const { rows } = await db.execute('PRAGMA table_info(activities)');
-  const existing = new Set(rows.map((r) => String(r.name)));
-  const missing = Object.entries(ACTIVITY_COLUMNS).filter(([name]) => !existing.has(name));
-  if (missing.length) {
-    await db.batch(
-      missing.map(([name, type]) => `ALTER TABLE activities ADD COLUMN ${name} ${type}`),
-      'write',
-    );
+  for (const [table, columns] of Object.entries(ADDED_COLUMNS)) {
+    const { rows } = await db.execute(`PRAGMA table_info(${table})`);
+    const existing = new Set(rows.map((r) => String(r.name)));
+    const missing = Object.entries(columns).filter(([name]) => !existing.has(name));
+    if (missing.length) {
+      await db.batch(
+        missing.map(([name, type]) => `ALTER TABLE ${table} ADD COLUMN ${name} ${type}`),
+        'write',
+      );
+    }
   }
 }
 

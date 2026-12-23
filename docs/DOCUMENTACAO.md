@@ -87,6 +87,7 @@ client/
   src/modules/lembretes/  RemindersPage, ReminderForm
 shared/
   recurrence.ts           Regras de repetição (occursOn): fonte única, usada pelo servidor e pelo frontend
+  finance.ts              Categorias dos gastos
 scripts/
   setup.mjs               Gera/completa o .env (não sobrescreve valores)
   gen-icons.mjs           Gera os PNGs do PWA sem dependências
@@ -234,7 +235,8 @@ Compara o que será gasto no mês com o que estará disponível e mostra a sobra
 - **Unidades:** valores em **centavos** (inteiros) e meses em `YYYY-MM`.
 - **Tipos:** `expense` (gasto) ou `income` (ganho líquido). Cada um pode ser **mensal** ou **avulso** (só um mês).
 - **Mensal:** vale a partir do mês em que foi cadastrado. Tem `minAmount` e `maxAmount`; valor fixo é quando os dois são iguais. Só gastos podem ter faixa.
-- **Mudança de valor:** vale do mês exibido **em diante** e substitui reajustes posteriores. Os meses anteriores não mudam. Nome e observações valem para todos os meses.
+- **Mudança de valor:** vale do mês exibido **em diante** e substitui reajustes posteriores. Os meses anteriores não mudam. Nome, categoria e observações valem para todos os meses.
+- **Categoria:** opcional e só para gastos. A lista é fixa e fica em `shared/finance.ts`: Casa, Contas, Alimentação, Transporte, Saúde, Cursos, Entretenimento, Compras e Outros. O banco guarda o `id`, então o nome exibido pode mudar, mas um `id` em uso não deve ser trocado nem removido. `null` = sem categoria.
 - **Valor do mês:** o valor real de um item mensal naquele mês (a conta chegou, o salário veio diferente). Pode sair da faixa, e 0 significa que não houve. Voltar ao valor cadastrado apaga o registro.
 - **Encerrar:** o item some do mês exibido em diante e os anteriores são mantidos. **Excluir** apaga de todos os meses.
 
@@ -334,8 +336,8 @@ O painel mostra:
 ### 7.2 Migrações
 
 - `ensureSchema()` roda uma vez por instância, antes de qualquer rota `/api`.
-- Executa os `CREATE TABLE IF NOT EXISTS` e depois compara `PRAGMA table_info(activities)` com `ACTIVITY_COLUMNS`, aplicando `ALTER TABLE ADD COLUMN` no que faltar. Foi assim que `repeat_type`, `start_date` e `interval_days` entraram sem perder dados.
-- **Para adicionar uma coluna nova:** inclua em `ACTIVITY_COLUMNS` com um valor padrão compatível com as linhas existentes. Nunca altere ou remova colunas por esse mecanismo.
+- Executa os `CREATE TABLE IF NOT EXISTS` e depois compara o `PRAGMA table_info` de cada tabela de `ADDED_COLUMNS` com as colunas esperadas, aplicando `ALTER TABLE ADD COLUMN` no que faltar. Foi assim que `repeat_type`, `start_date`, `interval_days` (Agenda) e `category` (Gastos) entraram sem perder dados.
+- **Para adicionar uma coluna nova:** inclua em `ADDED_COLUMNS`, na tabela certa, com um valor padrão compatível com as linhas existentes. Nunca altere ou remova colunas por esse mecanismo.
 
 ### 7.3 Qual banco é usado (`server/config.ts`)
 
