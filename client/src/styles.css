@@ -369,7 +369,13 @@ input:disabled { opacity: 0.5; }
 .finance-column-title, .finance-group-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .finance-column-title { margin: 0 4px 12px; font-variant-numeric: tabular-nums; }
 .finance-group-title .link { margin-right: 4px; }
+.finance-filter { margin-bottom: 14px; padding: 7px 10px; font-size: 0.9rem; }
 .finance-empty { margin: 0 4px; }
+.finance-total {
+  display: flex; justify-content: space-between; gap: 10px;
+  margin-bottom: 18px; padding: 12px 4px 0; border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
 .finance-hidden { margin-top: 8px; }
 .finance-category { padding: 0 8px; border-radius: 99px; background: var(--surface-2); color: var(--text); }
 .finance-actions { display: flex; gap: 12px; }

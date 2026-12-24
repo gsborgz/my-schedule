@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { categoryLabel, type ExpenseCategory } from '../../../../shared/finance';
+import { categoryLabel, EXPENSE_CATEGORIES, type ExpenseCategory } from '../../../../shared/finance';
 import { api } from '../../lib/api';
 import { addMonths, formatDateTime, formatMoney, monthLabel, toMonth } from '../../lib/money';
 import type { FinanceMonth, OneOffItem, RecurringItem } from '../../types';
@@ -21,6 +21,9 @@ import {
 /** `carried`: transportes do mês anterior que ainda estão no ciclo atual (só exibição). */
 type PageData = FinanceMonth & { carried: OneOffItem[] };
 
+/** Filtro da coluna Gastos; 'none' = sem categoria. */
+type CategoryFilter = 'all' | 'none' | ExpenseCategory;
+
 const COLUMNS: { id: ColumnId; title: string }[] = [
   { id: 'expense', title: 'Gastos' },
   { id: 'transport', title: 'Transporte' },
@@ -33,6 +36,7 @@ export function FinancePage() {
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<FinanceDraft | null>(null);
   const [valueItem, setValueItem] = useState<RecurringItem | null>(null);
+  const [filter, setFilter] = useState<CategoryFilter>('all');
   const lastRequest = useRef(0);
 
   const load = useCallback(() => {
@@ -118,6 +122,8 @@ export function FinancePage() {
                 id={id}
                 title={title}
                 data={loaded}
+                filter={id === 'expense' ? filter : 'all'}
+                onFilter={setFilter}
                 onOpen={setDraft}
                 onValue={setValueItem}
                 onToggle={toggle}
@@ -183,15 +189,26 @@ interface ColumnProps {
   id: ColumnId;
   title: string;
   data: PageData;
+  filter: CategoryFilter;
+  onFilter: (f: CategoryFilter) => void;
   onOpen: (d: FinanceDraft) => void;
   onValue: (r: RecurringItem) => void;
   onToggle: (action: Promise<unknown>) => void;
 }
 
-function Column({ id, title, data, onOpen, onValue, onToggle }: ColumnProps) {
-  const recurring = data.recurring.filter((r) => columnOf(r) === id);
-  const ofMonth = data.oneOffs.filter((o) => columnOf(o) === id);
+function Column({ id, title, data, filter, onFilter, onOpen, onValue, onToggle }: ColumnProps) {
+  const inColumn = (item: RecurringItem | OneOffItem) => columnOf(item) === id;
+  const matches = (item: RecurringItem | OneOffItem) =>
+    inColumn(item) && (filter === 'all' || (item.category ?? 'none') === filter);
+  const recurring = data.recurring.filter(matches);
+  const ofMonth = data.oneOffs.filter(matches);
   const transport = id === 'transport';
+
+  // O filtro só oferece o que existe no mês (e a opção escolhida, para não sumir ao trocar de mês).
+  const used = new Set<CategoryFilter>([...data.recurring, ...data.oneOffs].filter(inColumn).map((i) => i.category ?? 'none'));
+  const filterOptions = [...EXPENSE_CATEGORIES, { id: 'none' as const, label: 'Sem categoria' }].filter(
+    (c) => used.has(c.id) || c.id === filter,
+  );
 
   // Transporte no mês atual: só o ciclo que começou no último dia 4 (ver cycle.ts).
   const now = new Date();
@@ -200,11 +217,15 @@ function Column({ id, title, data, onOpen, onValue, onToggle }: ColumnProps) {
   const hidden = cycle ? ofMonth.filter((o) => !inCycle(o, now)) : [];
   const carried = cycle ? data.carried : [];
   const oneOffs = [...carried, ...ofMonth.filter((o) => !hidden.includes(o))];
-  const total = totalOf(data, id) - sumOneOffs(hidden) + sumOneOffs(carried);
+  const total = totalOf({ ...data, recurring, oneOffs: ofMonth }, id) - sumOneOffs(hidden) + sumOneOffs(carried);
+  const filterLabel = filterOptions.find((c) => c.id === filter)?.label;
+  const totalLabel = transport ? 'Total de transporte' : filterLabel ? `Total · ${filterLabel}` : 'Total de gastos';
   const [showHidden, setShowHidden] = useState(false);
 
   const kind = transport ? 'expense' : id;
-  const category = transport ? 'transport' : undefined; // pré-selecionada ao adicionar
+  // Pré-selecionada ao adicionar; com filtro, o item novo já aparece na lista.
+  const category = transport ? 'transport' : filter === 'all' || filter === 'none' ? undefined : filter;
+  const emptyText = filter === 'all' ? 'Nada cadastrado.' : 'Nada nesta categoria.';
 
   // Em Transporte, a categoria seria repetida em toda linha; no lugar dela, vai quando foi salvo.
   const details = (item: RecurringItem | OneOffItem) =>
@@ -245,7 +266,28 @@ function Column({ id, title, data, onOpen, onValue, onToggle }: ColumnProps) {
         <strong>{formatMoney(total)}</strong>
       </div>
 
-      <Group title="Todo mês" empty={recurring.length === 0} onAdd={() => onOpen({ recurring: true, kind, category, item: null })}>
+      {id === 'expense' && filterOptions.length > 0 && (
+        <select
+          className="finance-filter"
+          aria-label="Filtrar gastos por categoria"
+          value={filter}
+          onChange={(e) => onFilter(e.target.value as CategoryFilter)}
+        >
+          <option value="all">Todas as categorias</option>
+          {filterOptions.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      )}
+
+      <Group
+        title="Todo mês"
+        empty={recurring.length === 0}
+        emptyText={emptyText}
+        onAdd={() => onOpen({ recurring: true, kind, category, item: null })}
+      >
         {recurring.map((r) => {
           const pending = isVariable(r) && r.monthAmount === null;
           return (
@@ -286,10 +328,18 @@ function Column({ id, title, data, onOpen, onValue, onToggle }: ColumnProps) {
       <Group
         title={cycle ? `Desde ${cycleLabel}` : 'Só neste mês'}
         empty={oneOffs.length === 0}
+        emptyText={emptyText}
         onAdd={() => onOpen({ recurring: false, kind, category, item: null })}
       >
         {oneOffs.map(oneOffRow)}
       </Group>
+
+      {kind === 'expense' && (
+        <div className="finance-total">
+          <span>{totalLabel}</span>
+          <strong>{formatMoney(total)}</strong>
+        </div>
+      )}
 
       {hidden.length > 0 && (
         <div className="reminder-group">
@@ -304,7 +354,15 @@ function Column({ id, title, data, onOpen, onValue, onToggle }: ColumnProps) {
   );
 }
 
-function Group({ title, empty, onAdd, children }: { title: string; empty: boolean; onAdd: () => void; children: ReactNode }) {
+interface GroupProps {
+  title: string;
+  empty: boolean;
+  emptyText: string;
+  onAdd: () => void;
+  children: ReactNode;
+}
+
+function Group({ title, empty, emptyText, onAdd, children }: GroupProps) {
   return (
     <div className="reminder-group">
       <div className="finance-group-title">
@@ -313,7 +371,7 @@ function Group({ title, empty, onAdd, children }: { title: string; empty: boolea
           + Adicionar
         </button>
       </div>
-      {empty ? <p className="muted small finance-empty">Nada cadastrado.</p> : <ul className="reminder-list">{children}</ul>}
+      {empty ? <p className="muted small finance-empty">{emptyText}</p> : <ul className="reminder-list">{children}</ul>}
     </div>
   );
 }
