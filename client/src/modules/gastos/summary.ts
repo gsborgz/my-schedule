@@ -1,4 +1,4 @@
-import type { FinanceMonth, OneOffItem, RecurringItem } from '../../types';
+import type { FinanceKind, FinanceMonth, OneOffItem, RecurringItem } from '../../types';
 
 /**
  * Quanto um recorrente pesa no mês: o valor real, se já informado; senão, o máximo da
@@ -22,27 +22,28 @@ export interface Summary {
   ratio: number | null;
 }
 
-export type ColumnId = 'expense' | 'transport' | 'income';
-
-/** Coluna em que o item aparece: gastos da categoria Transporte ficam separados dos demais. */
-export function columnOf(item: RecurringItem | OneOffItem): ColumnId {
-  return item.kind === 'expense' && item.category === 'transport' ? 'transport' : item.kind;
-}
-
 /** Soma de avulsos; inativos não contam. */
 export function sumOneOffs(items: OneOffItem[]): number {
   return items.filter((o) => o.active).reduce((sum, o) => sum + o.amount, 0);
 }
 
-/** Soma de uma coluna no mês; itens inativos não contam. */
-export function totalOf(data: FinanceMonth, column: ColumnId): number {
-  const recurring = data.recurring.filter((r) => r.active && columnOf(r) === column).reduce((sum, r) => sum + expectedAmount(r), 0);
-  return recurring + sumOneOffs(data.oneOffs.filter((o) => columnOf(o) === column));
+/** Soma dos gastos ou dos ganhos; itens inativos não contam. */
+export function totalOf(data: FinanceMonth, kind: FinanceKind): number {
+  const recurring = data.recurring.filter((r) => r.active && r.kind === kind).reduce((sum, r) => sum + expectedAmount(r), 0);
+  return recurring + sumOneOffs(data.oneOffs.filter((o) => o.kind === kind));
+}
+
+/** Valor médio por item, em centavos. Inativos e zerados (não houve no mês) não contam; null se não sobra nenhum. */
+export function averageOf(data: FinanceMonth, kind: FinanceKind): number | null {
+  const count =
+    data.recurring.filter((r) => r.active && r.kind === kind && expectedAmount(r) > 0).length +
+    data.oneOffs.filter((o) => o.active && o.kind === kind && o.amount > 0).length;
+  return count > 0 ? Math.round(totalOf(data, kind) / count) : null;
 }
 
 export function summarize(data: FinanceMonth): Summary {
   const income = totalOf(data, 'income');
-  const expense = totalOf(data, 'expense') + totalOf(data, 'transport');
+  const expense = totalOf(data, 'expense');
   const slack = data.recurring
     .filter((r) => r.active && r.kind === 'expense' && r.monthAmount === null)
     .reduce((sum, r) => sum + r.maxAmount - r.minAmount, 0);

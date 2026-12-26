@@ -1,10 +1,14 @@
-import type { OneOffItem } from '../../types';
+import type { OneOffItem, RecurringItem } from '../../types';
 import { addMonths, toMonth } from '../../lib/money';
 
-// Ciclo da coluna Transporte: todo dia 4 a lista de avulsos recomeça vazia e passa a mostrar
-// só o que for salvo dali em diante. É só exibição: os totais do mês não mudam.
+// Ciclo do Transporte: todo dia 4 os avulsos dessa categoria já salvos são ocultados e a lista
+// passa a mostrar só o que for salvo dali em diante. É só exibição: o resumo do mês não muda.
 
 export const CYCLE_START_DAY = 4;
+
+export function isTransport(item: RecurringItem | OneOffItem): boolean {
+  return item.kind === 'expense' && item.category === 'transport';
+}
 
 /** Início do ciclo atual: o dia 4 mais recente, à 0h no fuso local. */
 export function cycleStart(now: Date): Date {
